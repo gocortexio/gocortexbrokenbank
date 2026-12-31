@@ -8,7 +8,7 @@
 #   gocortexio/gocortexbrokenbank-facility  the facility controller (facility-controller/Dockerfile)
 # Multi-architecture: linux/amd64 and linux/arm64 (Apple Silicon)
 # Requires DOCKERHUB_USERNAME and DOCKERHUB_TOKEN secrets in repository settings
-# Runs only in a public repository: a private copy builds and publishes its images to GHCR alone
+# Runs only in a public repository: a private copy builds no images (nor does the GHCR workflow)
 #
 # After both images are pushed, a separate job generates a CycloneDX SBOM for each with Syft, keeps it
 # as a workflow artifact and attaches it to the GitHub Release for the tag if that release exists. It
@@ -90,9 +90,10 @@ jobs:
     needs: build-and-push
     # Run for whichever image was pushed, even if the other one failed.
     if: ${{ !cancelled() && !github.event.repository.private }}
+    # At least what image-sbom.yml's job asks for, or the call is refused; this run attests nothing.
     permissions:
       contents: write
-      packages: read
+      packages: write
       id-token: write
       attestations: write
     strategy:

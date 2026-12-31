@@ -106,9 +106,10 @@ jobs:
     needs: build-and-push
     # Run for whichever image was pushed, even if the other one failed.
     if: ${{ !cancelled() && !github.event.repository.private }}
+    # At least what image-sbom.yml's job asks for: packages write pushes the attestation to GHCR.
     permissions:
       contents: write
-      packages: read
+      packages: write
       id-token: write
       attestations: write
     strategy:

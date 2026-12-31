@@ -87,7 +87,7 @@ jobs:
     continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
     permissions:
       contents: write       # attach the SBOM to the release
-      packages: read        # pull from GHCR
+      packages: write       # pull from GHCR, and push the attestation there (attest)
       id-token: write       # sign the attestation
       attestations: write   # store the attestation
     env:

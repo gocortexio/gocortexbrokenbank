@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: GoCortexIO
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Every text file is checked out with LF line endings on every platform,
+# Windows included. The facility build applies a patch with git apply, and the
+# shell scripts and configuration files copied into the images are read by sh,
+# bash and the services themselves, all of which can fail on CRLF. Files that
+# git detects as binary are not converted.
+* text=auto eol=lf
+
+# Images, GGUF models and archives: never converted, merged or diffed as text.
+*.png binary
+*.ico binary
+*.gguf binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.tar binary
+*.jar binary
+*.war binary
+
+# Keys are checked out byte for byte: keys/default.key is an HMAC signing key
+# whose exact contents are the key. They are not marked binary, so git diff
+# and git log -p still show their contents.
+*.key -text
