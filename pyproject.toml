@@ -1,6 +1,6 @@
 [project]
 name = "gocortexbrokenbank"
-version = "1.7.0"
+version = "1.8.0"
 description = "GoCortex Broken Bank - Intentionally vulnerable banking application for CI/CD security testing and educational purposes"
 license = "AGPL-3.0-or-later"
 authors = [
@@ -35,9 +35,12 @@ dependencies = [
     "urllib3==1.26.5",
     "werkzeug==2.0.1",
     "jinja2==3.0.1",
+    # Built from source in the image for the /xml handlers (CVE-2022-2309, CVE-2026-41066);
+    # requirements.txt keeps 4.6.3 for scanners
+    "lxml==4.9.0",
     # Local LLM runtime for the Mars Banking Initiative Concierge (OWASP LLM01/LLM02/LLM06/LLM08 demo)
     "llama-cpp-python==0.3.5",
-    # PyGremlinBox varied license packages for license compliance testing
+    # PyGremlinBox varied licence packages for licence compliance testing
     "pygremlinbox-agpl-1-0==1.4.6",
     "pygremlinbox-agpl-1-0-only==1.4.6",
     "pygremlinbox-agpl-1-0-or-later==1.4.6",
@@ -105,7 +108,7 @@ dependencies = [
     "pygremlinbox-wxwindows==1.4.6",
 ]
 
-# Optional dependencies are NOT installed by the shipped Dockerfile pip block.
+# Optional dependencies are not installed by the shipped Dockerfile pip block.
 # They are listed so that SCA tooling reports CVE coverage across additional
 # ecosystems. The PostgreSQL driver lives here because the container ships with
 # the SQLite default DATABASE_URL; psycopg2 is only required when an operator

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: GoCortexIO
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# GoCortex Broken Bank - published images instead of a local build
+#
+# An override for docker-compose.yml. It points both services at the images
+# published on Docker Hub (linux/amd64 and linux/arm64); everything else, the
+# ports, the environment from .env, the ./config and ./instance mounts and the
+# container names, comes from docker-compose.yml. Run it from a checkout of
+# the repository, because those mounts are relative to it:
+#
+#     docker compose -f docker-compose.yml -f docker-compose.images.yml pull
+#     docker compose -f docker-compose.yml -f docker-compose.images.yml up -d --no-build
+#
+# --no-build makes Compose fail rather than fall back to building from source
+# when an image is missing. latest moves with every published release, beta or
+# not. To stay on one release, replace latest with its version tag (for example
+# 1.8.0-beta.2) in both services, and keep the checkout at the same tag (git
+# checkout v1.8.0-beta.2): ./config is mounted from the checkout over the
+# image's own copy, so the images and the checkout must be the same release.
+services:
+  gocortex-broken-bank:
+    image: gocortexio/gocortexbrokenbank:latest
+
+  facility-controller:
+    image: gocortexio/gocortexbrokenbank-facility:latest

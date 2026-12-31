@@ -204,12 +204,12 @@ OAUTH_CLIENTS = {
     "gocortex_portal": {
         "client_id": "gocortex-mars-portal-prod",
         "client_secret": "oauth_secret_g0c0rt3x_m@rs_2028_pr0d",
-        "redirect_uris": ["https://portal.gocortex.io/callback"]
+        "redirect_uris": ["https://portal.marsbank.example/callback"]
     },
     "simonsigre_app": {
         "client_id": "simonsigre-mars-banking-app",
         "client_secret": "oauth_secret_s1m0ns1gr3_m@rs_2028",
-        "redirect_uris": ["https://app.simonsigre.com/mars/callback"]
+        "redirect_uris": ["https://app.simonsigre.example/mars/callback"]
     }
 }
 

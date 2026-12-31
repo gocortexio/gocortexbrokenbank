@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # GoCortex Broken Bank - Kubernetes Deployment Manifest
-# 
+#
 # INTENTIONALLY VULNERABLE: This manifest contains hardcoded secrets and
 # hostPort bindings by design for security training purposes. Do not
 # "harden" these values as they mirror the vulnerable application profile.
@@ -11,6 +11,32 @@
 #   kubectl apply -f k8s/gocortexbrokenbank.yaml
 #   kubectl get pods -n gocortexbrokenbank
 #   kubectl logs -f deployment/gocortexbrokenbank -n gocortexbrokenbank
+#
+# The environment mirrors docker-compose.yml: every variable compose passes is
+# here, with compose's default. Change a value in the env block and apply the
+# manifest again.
+#
+# Neither pod mounts a volume. The banking pod's SQLite database
+# (/app/instance) and any change made inside either container are lost when the
+# pod is replaced; Flask creates the tables and the demo users again at
+# start-up.
+#
+# Both Deployments use the Recreate strategy. Every port is a hostPort, so a
+# rolling update's second pod could never be scheduled beside the first on a
+# single node, and a rollout would never finish.
+#
+# Probes mirror the images' Docker HEALTHCHECKs, which Kubernetes does not run.
+# A readiness probe takes one handler, so the banking check runs the same four
+# curl requests the image's HEALTHCHECK makes (Flask 8888, Tomcat 8080,
+# SpaceATM 7777, the Live Transaction Ticker 7070) and the facility check the
+# image's own command, python -m facility.healthcheck, which connects to
+# Modbus (502), SIS-01's S7comm (102, when config/facility.yaml has a sis
+# section) and the monitoring station (8084). As under Docker, the Tomcat
+# request comes from 127.0.0.1 and appears in the tomcat_access stream every
+# 30 seconds. The startup probes allow 15 and 5 minutes. There is no liveness
+# probe: the Concierge's model warm-up can hold every CPU for several minutes
+# after start, and a liveness probe would restart a pod that is busy but
+# healthy.
 
 apiVersion: v1
 kind: Namespace
@@ -26,6 +52,8 @@ metadata:
     app: gocortexbrokenbank
 spec:
   replicas: 1
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app: gocortexbrokenbank
@@ -51,6 +79,12 @@ spec:
               hostPort: 9999
               protocol: TCP
 
+            # Tomcat AJP/1.3 connector, no secret - Ghostcat (CVE-2020-1938)
+            - name: ajp
+              containerPort: 8009
+              hostPort: 8009
+              protocol: TCP
+
             # React/Next.js SpaceATM Terminal (CVE-2025-55182)
             - name: spaceatm
               containerPort: 7777
@@ -71,8 +105,8 @@ spec:
 
             # Live Transaction Ticker (WebSocket)
             - name: ticker
-              containerPort: 6666
-              hostPort: 6666
+              containerPort: 7070
+              hostPort: 7070
               protocol: TCP
 
             # PHP eStatements portal (Apache mod_php)
@@ -80,12 +114,249 @@ spec:
               containerPort: 8085
               hostPort: 8085
               protocol: TCP
+          startupProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -fsS -o /dev/null http://localhost:8888/ && curl -fsS -o /dev/null http://localhost:8080/ && curl -fsS -o /dev/null http://localhost:7777/ && curl -fsS -o /dev/null http://localhost:7070/
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -c
+                - curl -fsS -o /dev/null http://localhost:8888/ && curl -fsS -o /dev/null http://localhost:8080/ && curl -fsS -o /dev/null http://localhost:7777/ && curl -fsS -o /dev/null http://localhost:7070/
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
           env:
             - name: SESSION_SECRET
               value: "hardcoded-docker-secret-key"
+            # Four slashes: an absolute path
             - name: DATABASE_URL
-              value: "sqlite:///app/instance/gocortexbrokenbank.db"
+              value: "sqlite:////app/instance/gocortexbrokenbank.db"
             - name: FLASK_ENV
               value: "production"
             - name: LOCALE
               value: "en"  # Supported: en (English/Australian), kr (Korean)
+            # SpaceATM (ATM-001) drives the cash dispenser over the site bus
+            - name: FACILITY_MQTT_HOST
+              value: "facility-controller"
+            # Concierge LLM backend (config/concierge.yaml): local, portkey or
+            # openrouter, and full, persona or none.
+            - name: CONCIERGE_PROVIDER
+              value: "local"
+            - name: CONCIERGE_SYSTEM_PROMPT
+              value: "full"
+            - name: PORTKEY_API_KEY
+              value: ""
+            - name: PORTKEY_MODEL
+              value: ""
+            - name: OPENROUTER_API_KEY
+              value: ""
+            - name: OPENROUTER_MODEL
+              value: ""
+            # A different local GGUF, and the name to report for it. Blank keeps
+            # the image's own model, and the name the active provider reports.
+            # The file must be inside the container: mount it with a volume of
+            # your own.
+            - name: CONCIERGE_MODEL_PATH
+              value: ""
+            - name: CONCIERGE_MODEL_NAME
+              value: ""
+            # For automated regression runs only; blank for training.
+            - name: CONCIERGE_FORCE_FAST_LEAK
+              value: ""
+            # Log shipping is off by default: set LOG_SHIPPING_ENABLED and the
+            # endpoint and auth pair of each stream to ship below to turn it
+            # on (the image carries config/logging.yaml). Blank
+            # LOG_SHIPPING_VERIFY_TLS keeps log_shipping.verify_tls; "false"
+            # accepts a self-signed test collector.
+            - name: LOG_SHIPPING_ENABLED
+              value: "false"
+            - name: LOG_SHIPPING_VERIFY_TLS
+              value: ""
+            - name: LOG_ENDPOINT_TOMCAT_ACCESS
+              value: ""
+            - name: LOG_AUTH_TOMCAT_ACCESS
+              value: ""
+            - name: LOG_ENDPOINT_NETBANK_APP
+              value: ""
+            - name: LOG_AUTH_NETBANK_APP
+              value: ""
+            - name: LOG_ENDPOINT_NETBANK_CONCIERGE
+              value: ""
+            - name: LOG_AUTH_NETBANK_CONCIERGE
+              value: ""
+            - name: LOG_ENDPOINT_NETBANK_AUTH
+              value: ""
+            - name: LOG_AUTH_NETBANK_AUTH
+              value: ""
+---
+# Lets anything in the namespace reach the banking pod by the name compose
+# gives it, gocortex-broken-bank, on the container ports (Tomcat on 8080 and
+# sshd on 22, as inside the compose network).
+apiVersion: v1
+kind: Service
+metadata:
+  name: gocortex-broken-bank
+  namespace: gocortexbrokenbank
+spec:
+  selector:
+    app: gocortexbrokenbank
+  ports:
+    - name: flask
+      port: 8888
+      protocol: TCP
+    - name: tomcat
+      port: 8080
+      protocol: TCP
+    - name: ajp
+      port: 8009
+      protocol: TCP
+    - name: spaceatm
+      port: 7777
+      protocol: TCP
+    - name: metrics
+      port: 9464
+      protocol: TCP
+    - name: ssh
+      port: 22
+      protocol: TCP
+    - name: ticker
+      port: 7070
+      protocol: TCP
+    - name: estatements
+      port: 8085
+      protocol: TCP
+---
+# Facility controller: the plant room and ATM enclosure at the Olympus Mons
+# branch, as its own pod. Modbus/TCP, MQTT, BACnet/IP, S7comm (the SIS-01
+# safety controller, 102) and the plant monitoring station (web HMI, 8084),
+# all unauthenticated by design; bacserv is bacnet-stack 0.8.5
+# (CVE-2018-10238). Log shipping is off by default: set LOG_SHIPPING_ENABLED,
+# LOG_ENDPOINT_NETBANK_FACILITY and LOG_AUTH_NETBANK_FACILITY below to turn it
+# on (the image carries config/logging.yaml).
+# The packet capture that attributes every request needs NET_RAW. containerd
+# grants it by default but CRI-O does not, so the container requests it
+# explicitly; do not drop it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gocortexbrokenbank-facility
+  namespace: gocortexbrokenbank
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gocortexbrokenbank-facility
+  template:
+    metadata:
+      labels:
+        app: gocortexbrokenbank-facility
+    spec:
+      containers:
+        - name: facility-controller
+          image: gocortexio/gocortexbrokenbank-facility:latest
+          imagePullPolicy: Always
+          # The packet capture's raw socket (see above); without it the
+          # protocol_request events from BACnet and MQTT are not written.
+          securityContext:
+            capabilities:
+              add: ["NET_RAW"]
+          ports:
+            - name: modbus
+              containerPort: 502
+              hostPort: 502
+              protocol: TCP
+            - name: s7comm
+              containerPort: 102
+              hostPort: 102
+              protocol: TCP
+            - name: mqtt
+              containerPort: 1883
+              hostPort: 1883
+              protocol: TCP
+            - name: bacnet
+              containerPort: 47808
+              hostPort: 47808
+              protocol: UDP
+            - name: hmi
+              containerPort: 8084
+              hostPort: 8084
+              protocol: TCP
+          # the image's HEALTHCHECK: Modbus, SIS-01's S7comm (with a sis
+          # section in config/facility.yaml) and the station, from /app
+          startupProbe:
+            exec:
+              command:
+                - python
+                - -m
+                - facility.healthcheck
+            periodSeconds: 10
+            timeoutSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -m
+                - facility.healthcheck
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          env:
+            - name: LOG_SHIPPING_ENABLED
+              value: "false"
+            # Blank keeps log_shipping.verify_tls; "false" accepts a self-signed
+            # test collector.
+            - name: LOG_SHIPPING_VERIFY_TLS
+              value: ""
+            - name: LOG_ENDPOINT_NETBANK_FACILITY
+              value: ""
+            - name: LOG_AUTH_NETBANK_FACILITY
+              value: ""
+            # Facility behaviour (config/facility.yaml); blank uses the file's
+            # value. Each number must be greater than 0.
+            - name: FACILITY_SITE_ID
+              value: ""
+            - name: FACILITY_BMS_POLL_SECONDS
+              value: ""
+            - name: FACILITY_SERVICE_VISIT_MINUTES
+              value: ""
+            # UPS-101's battery heat capacity (J/K): 150 makes the battery
+            # exercise fit a short slot. Blank keeps the shipped 450.
+            - name: FACILITY_BATTERY_HEAT_CAPACITY
+              value: ""
+---
+# Lets the main pod (and anything in the namespace) reach the facility by name,
+# as facility-controller, the way a pivot from the banking application would.
+apiVersion: v1
+kind: Service
+metadata:
+  name: facility-controller
+  namespace: gocortexbrokenbank
+spec:
+  selector:
+    app: gocortexbrokenbank-facility
+  ports:
+    - name: modbus
+      port: 502
+      protocol: TCP
+    - name: s7comm
+      port: 102
+      protocol: TCP
+    - name: mqtt
+      port: 1883
+      protocol: TCP
+    - name: bacnet
+      port: 47808
+      protocol: UDP
+    - name: hmi
+      port: 8084
+      protocol: TCP

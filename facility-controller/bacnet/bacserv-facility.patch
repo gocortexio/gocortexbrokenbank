@@ -1,0 +1,235 @@
+SPDX-FileCopyrightText: GoCortexIO
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+Applied to bacnet-stack 0.8.5 (bacserv) when the facility image is built.
+It changes the demo object layer only (demo/), never src/, so the vulnerable
+BVLC code of CVE-2018-10238 is exactly as released:
+  - the device takes its name from the command line and its model, location
+    and description from the environment, instead of "SimpleServer";
+  - the analog and binary value objects the plant uses take their name,
+    description and engineering units from the environment (set from
+    config/facility.yaml by facility/launch_bacserv.py), instead of
+    "ANALOG VALUE 0" and so on;
+  - there are eighteen binary values instead of ten (MAX_BINARY_VALUES 18)
+    and five analog values instead of four (MAX_ANALOG_VALUES 5):
+    binary-value 10 is the fire alarm BMS-01 gets from SIS-01 (SIF-2.DMD),
+    binary-value 11 to 17 the power and fire chain (SUP-401's pre-discharge
+    and released contacts, SIS-01's bypass status, UPS-101 on battery, its
+    output, a failed battery and BI-101) and analog-value 4 the battery's
+    temperature (UPS-101.TB), so the instances agree with
+    config.BACNET_TYPES;
+  - osv.c's global AV_Descr is renamed OSV_Descr. It shared a name with
+    av.c's; built with -fcommon the linker merged the two, and initialising
+    the octet string values zeroed every analog value's units (which then
+    read "square-meters").
+
+diff -ruN a/demo/object/av.c b/demo/object/av.c
+--- a/demo/object/av.c
++++ b/demo/object/av.c
+@@ -41,7 +41,19 @@
+ #include "handlers.h"
+ #include "av.h"
+ 
++/* Facility lab: names, descriptions and units for the objects the plant
++   uses, read from the environment (set by facility/launch_bacserv.py from
++   config/facility.yaml), so a BACnet client shows the plant's tags. */
++#include <stdlib.h>
++#include <string.h>
++static const char *facility_env(const char *kind, unsigned long instance, const char *field)
++{
++    char key[48];
++    snprintf(key, sizeof(key), "BACNET_%s%lu_%s", kind, instance, field);
++    return getenv(key);
++}
+ 
++
+ #ifndef MAX_ANALOG_VALUES
+-#define MAX_ANALOG_VALUES 4
++#define MAX_ANALOG_VALUES 5
+ #endif
+@@ -109,6 +121,10 @@
+         memset(&AV_Descr[i], 0x00, sizeof(ANALOG_VALUE_DESCR));
+         AV_Descr[i].Present_Value = 0.0;
+         AV_Descr[i].Units = UNITS_NO_UNITS;
++        if (facility_env("AV", i, "UNITS")) {
++            AV_Descr[i].Units =
++                (BACNET_ENGINEERING_UNITS) atoi(facility_env("AV", i, "UNITS"));
++        }
+ #if defined(INTRINSIC_REPORTING)
+         AV_Descr[i].Event_State = EVENT_STATE_NORMAL;
+         /* notification class not connected */
+@@ -224,8 +240,14 @@
+     bool status = false;
+ 
+     if (object_instance < MAX_ANALOG_VALUES) {
+-        sprintf(text_string, "ANALOG VALUE %lu",
+-            (unsigned long) object_instance);
++        const char *name = facility_env("AV", object_instance, "NAME");
++        if (name) {
++            strncpy(text_string, name, sizeof(text_string) - 1);
++            text_string[sizeof(text_string) - 1] = 0;
++        } else {
++            sprintf(text_string, "ANALOG VALUE %lu",
++                (unsigned long) object_instance);
++        }
+         status = characterstring_init_ansi(object_name, text_string);
+     }
+ 
+@@ -272,6 +294,11 @@
+         case PROP_OBJECT_NAME:
+         case PROP_DESCRIPTION:
+             Analog_Value_Object_Name(rpdata->object_instance, &char_string);
++            if (rpdata->object_property == PROP_DESCRIPTION &&
++                facility_env("AV", rpdata->object_instance, "DESC")) {
++                characterstring_init_ansi(&char_string,
++                    facility_env("AV", rpdata->object_instance, "DESC"));
++            }
+             apdu_len =
+                 encode_application_character_string(&apdu[0], &char_string);
+             break;
+diff -ruN a/demo/object/bv.c b/demo/object/bv.c
+--- a/demo/object/bv.c
++++ b/demo/object/bv.c
+@@ -38,6 +38,18 @@
+ #include "bv.h"
+ #include "handlers.h"
+ 
++/* Facility lab: names, descriptions and units for the objects the plant
++   uses, read from the environment (set by facility/launch_bacserv.py from
++   config/facility.yaml), so a BACnet client shows the plant's tags. */
++#include <stdlib.h>
++#include <string.h>
++static const char *facility_env(const char *kind, unsigned long instance, const char *field)
++{
++    char key[48];
++    snprintf(key, sizeof(key), "BACNET_%s%lu_%s", kind, instance, field);
++    return getenv(key);
++}
++
+ #ifndef MAX_BINARY_VALUES
+-#define MAX_BINARY_VALUES 10
++#define MAX_BINARY_VALUES 18
+ #endif
+@@ -182,8 +194,14 @@
+     bool status = false;
+ 
+     if (object_instance < MAX_BINARY_VALUES) {
+-        sprintf(text_string, "BINARY VALUE %lu",
+-            (unsigned long) object_instance);
++        const char *name = facility_env("BV", object_instance, "NAME");
++        if (name) {
++            strncpy(text_string, name, sizeof(text_string) - 1);
++            text_string[sizeof(text_string) - 1] = 0;
++        } else {
++            sprintf(text_string, "BINARY VALUE %lu",
++                (unsigned long) object_instance);
++        }
+         status = characterstring_init_ansi(object_name, text_string);
+     }
+ 
+@@ -246,6 +264,11 @@
+         case PROP_OBJECT_NAME:
+         case PROP_DESCRIPTION:
+             Binary_Value_Object_Name(rpdata->object_instance, &char_string);
++            if (rpdata->object_property == PROP_DESCRIPTION &&
++                facility_env("BV", rpdata->object_instance, "DESC")) {
++                characterstring_init_ansi(&char_string,
++                    facility_env("BV", rpdata->object_instance, "DESC"));
++            }
+             apdu_len =
+                 encode_application_character_string(&apdu[0], &char_string);
+             break;
+diff -ruN a/demo/object/osv.c b/demo/object/osv.c
+--- a/demo/object/osv.c
++++ b/demo/object/osv.c
+@@ -45,7 +45,7 @@
+ #define MAX_OCTETSTRING_VALUES 4
+ #endif
+ 
+-OCTETSTRING_VALUE_DESCR AV_Descr[MAX_OCTETSTRING_VALUES];
++OCTETSTRING_VALUE_DESCR OSV_Descr[MAX_OCTETSTRING_VALUES];
+ 
+ /* These three arrays are used by the ReadPropertyMultiple handler */
+ static const int OctetString_Value_Properties_Required[] = {
+@@ -87,8 +87,8 @@
+     unsigned i;
+ 
+     for (i = 0; i < MAX_OCTETSTRING_VALUES; i++) {
+-        memset(&AV_Descr[i], 0x00, sizeof(OCTETSTRING_VALUE_DESCR));
+-        octetstring_init(&AV_Descr[i].Present_Value, NULL, 0);
++        memset(&OSV_Descr[i], 0x00, sizeof(OCTETSTRING_VALUE_DESCR));
++        octetstring_init(&OSV_Descr[i].Present_Value, NULL, 0);
+     }
+ }
+ 
+@@ -150,7 +150,7 @@
+ 
+     index = OctetString_Value_Instance_To_Index(object_instance);
+     if (index < MAX_OCTETSTRING_VALUES) {
+-        octetstring_copy(&AV_Descr[index].Present_Value, value);
++        octetstring_copy(&OSV_Descr[index].Present_Value, value);
+         status = true;
+     }
+     return status;
+@@ -163,7 +163,7 @@
+ 
+     index = OctetString_Value_Instance_To_Index(object_instance);
+     if (index < MAX_OCTETSTRING_VALUES) {
+-        value = &AV_Descr[index].Present_Value;
++        value = &OSV_Descr[index].Present_Value;
+     }
+ 
+     return value;
+@@ -207,7 +207,7 @@
+     object_index =
+         OctetString_Value_Instance_To_Index(rpdata->object_instance);
+     if (object_index < MAX_OCTETSTRING_VALUES)
+-        CurrentAV = &AV_Descr[object_index];
++        CurrentAV = &OSV_Descr[object_index];
+     else
+         return BACNET_STATUS_ERROR;
+ 
+@@ -307,7 +307,7 @@
+     object_index =
+         OctetString_Value_Instance_To_Index(wp_data->object_instance);
+     if (object_index < MAX_OCTETSTRING_VALUES)
+-        CurrentAV = &AV_Descr[object_index];
++        CurrentAV = &OSV_Descr[object_index];
+     else
+         return false;
+ 
+diff -ruN a/demo/server/main.c b/demo/server/main.c
+--- a/demo/server/main.c
++++ b/demo/server/main.c
+@@ -26,6 +26,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
++#include <string.h>
+ #include <signal.h>
+ #include <time.h>
+ 
+@@ -169,6 +170,23 @@
+        in our device bindings list */
+     address_init();
+     Init_Service_Handlers();
++    /* Facility lab: the device name from the command line, and its model,
++       location and description from the environment. After
++       Init_Service_Handlers, whose Device_Init sets the demo name. */
++    if (argc > 2) {
++        BACNET_CHARACTER_STRING device_name;
++        characterstring_init_ansi(&device_name, argv[2]);
++        Device_Set_Object_Name(&device_name);
++    }
++    if (getenv("BACNET_DEVICE_MODEL"))
++        Device_Set_Model_Name(getenv("BACNET_DEVICE_MODEL"),
++            strlen(getenv("BACNET_DEVICE_MODEL")));
++    if (getenv("BACNET_DEVICE_LOCATION"))
++        Device_Set_Location(getenv("BACNET_DEVICE_LOCATION"),
++            strlen(getenv("BACNET_DEVICE_LOCATION")));
++    if (getenv("BACNET_DEVICE_DESCRIPTION"))
++        Device_Set_Description(getenv("BACNET_DEVICE_DESCRIPTION"),
++            strlen(getenv("BACNET_DEVICE_DESCRIPTION")));
+     dlenv_init();
+     atexit(datalink_cleanup);
+     /* configure the timeout values */

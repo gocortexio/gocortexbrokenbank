@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<!-- SPDX-FileCopyrightText: GoCortexIO -->
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plant monitoring station</title>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/hmi.css">
+</head>
+<body class="plc-down">
+
+<header class="hmi-header">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="30" rx="3" fill="none" stroke="#00cc66" stroke-width="2"/>
+      <path d="M6 22 L12 14 L17 18 L26 8" fill="none" stroke="#00cc66" stroke-width="2"/>
+      <circle cx="26" cy="8" r="2" fill="#00ff80"/>
+    </svg>
+    <div>
+      <div class="brand-title" id="h-product">--</div>
+      <div class="brand-sub" id="h-site">--</div>
+    </div>
+  </div>
+  <!-- the displays, as a control room HMI's navigation buttons; the second
+       is named and coloured from SIS-01 (hidden without a sis section) -->
+  <nav class="displays" id="displays" aria-label="Displays">
+    <button class="disp active" id="disp-site" type="button">SITE</button>
+    <button class="disp" id="disp-sis" type="button" data-fill="sis">--</button>
+  </nav>
+  <div class="links" id="h-links"></div>
+  <!-- the station's clock and date, then who is signed on and their level -->
+  <div class="station">
+    <div class="st-time"><span class="clock" id="h-clock">--:--:--</span> <span id="h-date">----</span> UTC</div>
+    <div class="st-op">OPERATOR <span class="op" id="h-op">--</span> &middot; LEVEL <span id="h-level">--</span></div>
+  </div>
+</header>
+
+<div class="banner" id="banner">
+  <span class="sev" id="b-sev">--</span>
+  <span class="b-text" id="b-text">No active alarms</span>
+  <span class="b-count" id="b-count">UNACK 0 &middot; ACTIVE 0</span>
+  <button class="btn warn small" id="b-ack" type="button" disabled>Ack all</button>
+</div>
+
+<!-- the intrusion system's state, under the banner on both displays -->
+<section class="panel p-status">
+  <div class="sec-state" id="sec" role="status" aria-live="polite">
+    <div class="s-label"><span data-tag="alarm_state">--</span> &middot; INTRUSION SYSTEM</div>
+    <div class="s-value" id="sec-v">--</div>
+    <div class="s-sub" id="sec-s">--</div>
+  </div>
+</section>
+
+<main class="grid" id="site-display">
+  <!-- One screen: three columns that fill the window under the status strip. -->
+  <div class="col col-a">
+    <section class="panel p-mimic">
+      <div class="panel-head"><span>Site overview &middot; <span data-fill="asset">--</span> and plant room</span><span class="aside" id="mimic-aside">--</span></div>
+      <div class="panel-body">
+        <svg class="mimic" id="mimic" viewBox="0 -22 600 258" role="img" aria-label="Branch plan: the ATM and the plant room behind it">
+          <!-- street side: CAM-01 on the canopy, looking down at ATM-001's fascia -->
+          <polygon class="m-fov" id="m-fov" points="338,-6 52,27 300,27"/>
+          <g transform="translate(338 -8) rotate(160)">
+            <rect class="m-dev" id="m-cam" x="-11" y="-5" width="20" height="10" rx="1"/>
+            <path class="m-dev" d="M9 -3 L15 -6 L15 6 L9 3 Z"/>
+          </g>
+          <text class="m-label-2" x="356" y="-10"><tspan data-fill="cam">--</tspan> &middot; ATM FASCIA</text>
+          <text class="m-value" id="m-cam-t" x="356" y="2" text-anchor="start">--</text>
+          <!-- plan: plant room -->
+          <rect class="m-room" x="14" y="28" width="572" height="202"/>
+          <text class="m-label" x="175" y="20" text-anchor="middle">STREET FASCIA &middot; BRANCH FRONT</text>
+          <path class="m-wall" d="M14 28 H586 V150 M586 200 V230 H14 Z"/>
+          <!-- ATM enclosure against the fascia -->
+          <rect class="m-encl" id="m-encl" x="40" y="28" width="270" height="118"/>
+          <text class="m-title" x="50" y="44"><tspan data-fill="asset">--</tspan> ENCLOSURE</text>
+          <text class="m-label" x="300" y="44" text-anchor="end" id="m-model">--</text>
+          <text class="m-label" x="300" y="56" text-anchor="end" id="m-atm-mode">--</text>
+          <!-- instrument bubbles -->
+          <g>
+            <circle class="m-bubble" cx="78" cy="74" r="14" data-point="enclosure_temp"/>
+            <text class="m-tag" x="78" y="71" data-tag="enclosure_temp:0" data-point="enclosure_temp">--</text><text class="m-tag" x="78" y="81.5" data-tag="enclosure_temp:1" data-point="enclosure_temp">--</text>
+            <text class="m-value" id="m-tt" x="78" y="104">--</text>
+            <circle class="m-bubble" cx="138" cy="74" r="14" data-point="temp_setpoint"/>
+            <line class="m-bubble-line" x1="124" y1="74" x2="152" y2="74" data-point="temp_setpoint"/>
+            <text class="m-tag" x="138" y="71" data-tag="temp_setpoint:0" data-point="temp_setpoint">--</text><text class="m-tag" x="138" y="83" data-tag="temp_setpoint:1" data-point="temp_setpoint">--</text>
+            <text class="m-value" id="m-sp" x="138" y="104">--</text>
+            <circle class="m-bubble" cx="198" cy="74" r="14" data-point="humidity"/>
+            <text class="m-tag" x="198" y="71" data-tag="humidity:0" data-point="humidity">--</text><text class="m-tag" x="198" y="81.5" data-tag="humidity:1" data-point="humidity">--</text>
+            <text class="m-value" id="m-mt" x="198" y="104">--</text>
+            <circle class="m-bubble" id="m-xs-b" cx="258" cy="74" r="14" data-point="tamper"/>
+            <text class="m-tag" x="258" y="71" data-tag="tamper:0" data-point="tamper">--</text><text class="m-tag" x="258" y="81.5" data-tag="tamper:1" data-point="tamper">--</text>
+            <text class="m-value" id="m-xs" x="258" y="104">--</text>
+            <line class="m-bubble-line" x1="92" y1="74" x2="124" y2="74" stroke-dasharray="2 2"/>
+          </g>
+          <!-- cooling fan -->
+          <g>
+            <circle class="m-dev" id="m-fan-c" cx="276" cy="126" r="12"/>
+            <g class="m-fan-blades" id="m-fan">
+              <path d="M276 126 L276 116 A4 4 0 0 1 280 120 Z"/>
+              <path d="M276 126 L286 126 A4 4 0 0 1 282 130 Z"/>
+              <path d="M276 126 L276 136 A4 4 0 0 1 272 132 Z"/>
+              <path d="M276 126 L266 126 A4 4 0 0 1 270 122 Z"/>
+            </g>
+            <text class="m-label-2" x="258" y="124" text-anchor="end" data-tag="fan_speed:base" data-point="fan_speed">--</text>
+            <text class="m-label" id="m-fan-t" x="258" y="134" text-anchor="end">--</text>
+          </g>
+          <!-- cash dispenser CDM-101, in the safe -->
+          <rect class="m-box" id="m-cdm" x="128" y="109" width="78" height="33" rx="2"/>
+          <text class="m-label-2" x="134" y="118" data-tag="cdm_state" data-point="cdm_state">--</text>
+          <text class="m-value" id="m-cdm-t" x="134" y="130" text-anchor="start">--</text>
+          <rect x="134" y="134" width="60" height="4" fill="#1c2433" data-point="cassette_level"/>
+          <rect class="m-soc" id="m-cdm-bar" x="134" y="134" width="0" height="4" data-point="cassette_level"/>
+          <!-- UPS-101's battery bank, seen from above: four blocks and their
+               terminals on a tray, coloured from UPS-101.TB and UPS-101.BFLT as
+               PLC-01 reads them; on it SIS-01's three transmitters TT-301A to C,
+               plain field instrument circles; UPS-101.TB beside it -->
+          <g class="m-batt-bank" id="m-batt" data-point="ups_battery_temp">
+            <rect class="m-batt-tray" x="44.5" y="112.5" width="30" height="30" rx="1"/>
+            <rect class="m-batt-cell" x="46" y="114" width="13" height="13" rx="0.8"/>
+            <rect class="m-batt-cell" x="60" y="114" width="13" height="13" rx="0.8"/>
+            <rect class="m-batt-cell" x="46" y="128" width="13" height="13" rx="0.8"/>
+            <rect class="m-batt-cell" x="60" y="128" width="13" height="13" rx="0.8"/>
+            <circle class="m-term pos" cx="48.4" cy="116.4" r="1.2"/><circle class="m-term" cx="56.6" cy="116.4" r="1.2"/>
+            <circle class="m-term pos" cx="62.4" cy="116.4" r="1.2"/><circle class="m-term" cx="70.6" cy="116.4" r="1.2"/>
+            <circle class="m-term pos" cx="48.4" cy="130.4" r="1.2"/><circle class="m-term" cx="56.6" cy="130.4" r="1.2"/>
+            <circle class="m-term pos" cx="62.4" cy="130.4" r="1.2"/><circle class="m-term" cx="70.6" cy="130.4" r="1.2"/>
+          </g>
+          <g class="sis-only">
+          <circle class="m-ft" id="m-tt301a" cx="52.5" cy="122" r="3.3" data-point="sis_tt301a"/>
+          <circle class="m-ft" id="m-tt301b" cx="66.5" cy="122" r="3.3" data-point="sis_tt301b"/>
+          <circle class="m-ft" id="m-tt301c" cx="52.5" cy="136" r="3.3" data-point="sis_tt301c"/>
+          </g>
+          <text class="m-tag-l" x="76" y="121" data-fit="49" data-tag="ups_battery_temp" data-point="ups_battery_temp">--</text>
+          <text class="m-value s" id="m-tb" x="76" y="132.5" text-anchor="start" data-point="ups_battery_temp">--</text>
+          <!-- a failed battery's temperature, under FAILED: the probe is still
+               read. The two 10.5-unit lines a full em apart (132.5 and 143),
+               so that their em boxes overlap by less than a fifth, the
+               second clear of the enclosure's wall at 145 -->
+          <text class="m-value s" id="m-tb2" x="76" y="143" text-anchor="start" data-point="ups_battery_temp"></text>
+          <!-- enclosure door ZS-101 -->
+          <path class="m-swing" d="M150 146 A60 60 0 0 1 90 206"/>
+          <line class="m-door" id="m-door" x1="90" y1="146" x2="150" y2="146"/>
+          <circle cx="90" cy="146" r="2.5" fill="#8a94a6"/>
+          <text class="m-label-2" x="160" y="162" data-tag="door_closed" data-point="door_closed">--</text>
+          <text class="m-value" id="m-zs1" x="160" y="174" text-anchor="start">--</text>
+          <!-- motion detector MD-101 -->
+          <path class="m-pir" id="m-pir" d="M22 222 L41 112 A112 112 0 0 1 133 212 Z"/>
+          <rect class="m-dev" id="m-md" x="16" y="214" width="14" height="10" rx="2"/>
+          <text class="m-label-2" x="36" y="208" data-tag="motion" data-point="motion">--</text>
+          <text class="m-value" id="m-md-t" x="36" y="220" text-anchor="start">--</text>
+          <!-- siren XA-100 -->
+          <path class="m-dev m-siren" id="m-siren" d="M422 31 H438 L444 44 H416 Z"/>
+          <text class="m-label-2" x="430" y="58" text-anchor="middle" data-tag="siren" data-point="siren">--</text>
+          <text class="m-value" id="m-siren-t" x="430" y="70">--</text>
+          <!-- alarm panel AS-100 -->
+          <rect class="m-dev" id="m-as" x="566" y="96" width="16" height="24" rx="2"/>
+          <line x1="570" y1="104" x2="578" y2="104" stroke="#46526a"/>
+          <line x1="570" y1="109" x2="578" y2="109" stroke="#46526a"/>
+          <line x1="570" y1="114" x2="578" y2="114" stroke="#46526a"/>
+          <text class="m-label-2" x="558" y="104" text-anchor="end" data-tag="alarm_armed" data-point="alarm_armed">--</text>
+          <text class="m-value" id="m-as-t" x="558" y="116" text-anchor="end">--</text>
+          <!-- service door ZS-102 and strike XY-102 -->
+          <path class="m-swing" d="M586 150 A50 50 0 0 0 536 200"/>
+          <line class="m-door" id="m-door2" x1="586" y1="200" x2="586" y2="150"/>
+          <circle cx="586" cy="200" r="2.5" fill="#8a94a6"/>
+          <text class="m-label-2" x="528" y="160" text-anchor="end" data-tag="service_door_closed" data-point="service_door_closed">--</text>
+          <text class="m-value" id="m-zs2" x="528" y="172" text-anchor="end">--</text>
+          <g id="m-strike-g">
+            <rect class="m-dev" id="m-strike" x="568" y="206" width="12" height="9" rx="1"/>
+            <path d="M570 206 V202 A4 4 0 0 1 578 202 V206" fill="none" stroke="#8a94a6" stroke-width="1.4" id="m-shackle"/>
+          </g>
+          <text class="m-label-2" x="560" y="212" text-anchor="end" data-tag="strike_release" data-point="strike_release">--</text>
+          <text class="m-value" id="m-strike-t" x="560" y="224" text-anchor="end">--</text>
+          <!-- the plant room's fire zone (SIF-2), from SIS-01 over S7: the heat
+               and smoke detectors TT-401 and AT-401 on the ceiling -->
+          <g class="sis-only">
+            <circle class="m-bubble" id="m-tt401-b" cx="334" cy="58" r="12" data-point="sis_tt401"/>
+            <text class="m-tag" x="334" y="55" data-tag="sis_tt401:0" data-point="sis_tt401">--</text><text class="m-tag" x="334" y="65" data-tag="sis_tt401:1" data-point="sis_tt401">--</text>
+            <text class="m-value s" id="m-tt401" x="334" y="84" data-point="sis_tt401">--</text>
+            <circle class="m-bubble" id="m-at401-b" cx="390" cy="58" r="12" data-point="sis_at401"/>
+            <text class="m-tag" x="390" y="55" data-tag="sis_at401:0" data-point="sis_at401">--</text><text class="m-tag" x="390" y="65" data-tag="sis_at401:1" data-point="sis_at401">--</text>
+            <text class="m-value s" id="m-at401" x="390" y="84" data-point="sis_at401">--</text>
+          </g>
+          <!-- SUP-401: the clean-agent cylinder on the wall (its pressure switch
+               PSL-401), the pipe and the nozzle on the ceiling (XY-401B, the
+               release solenoid): the nozzle sprays while XY-401B is energised -->
+          <g class="sis-only">
+          <path class="m-pipe" id="m-pipe" d="M572 69 V36 H482 V44" data-point="sif2_release"/>
+          <g id="m-spray" class="m-spray" data-point="sif2_release">
+            <path d="M482 48 L470 60 M482 48 L476 62 M482 48 L482 63 M482 48 L488 62 M482 48 L494 60"/>
+          </g>
+          <circle class="m-nozzle" id="m-nozzle" cx="482" cy="47" r="3" data-point="sif2_release"/>
+          <circle class="m-cyl" id="m-cyl" cx="573" cy="76" r="7" data-point="suppression_pressure"/>
+          <rect class="m-cyl-valve" x="570.5" y="66" width="5" height="4" data-point="suppression_pressure"/>
+          <text class="m-label-2" x="561" y="72" text-anchor="end" data-tag="suppression" data-point="suppression">--</text>
+          <text class="m-label" id="m-sup-t" x="561" y="84" text-anchor="end" data-point="suppression">--</text>
+          <!-- XA-401, the suppression sounder and beacon by the service door:
+               amber during the pre-discharge, red once the gas is released -->
+          <path class="m-beacon" id="m-beacon" d="M572 142 A6 6 0 0 1 584 142 Z" data-point="sif2_sounder"/>
+          <rect class="m-dev" x="571" y="142" width="14" height="3" data-point="sif2_sounder"/>
+          <text class="m-label-2" x="566" y="142" text-anchor="end" data-tag="sif2_sounder" data-point="sif2_sounder">--</text>
+          <!-- SIS-01's cabinet against the south wall: RUN, STOP and SF as its
+               CPU shows them, the key's position, and the door's lamps, a row
+               for each function (TRIPPED, RESET, BYPASS, NORMAL) as their
+               outputs read; it opens SIS-01's display -->
+          <g class="m-sis" id="m-sis" data-point="sis_mode" role="button" tabindex="0">
+            <rect class="m-sis-cab" x="330" y="198" width="38" height="30" rx="1.5"/>
+            <rect class="m-sis-win" x="334" y="202" width="22" height="10" rx="1"/>
+            <circle class="m-sis-led" id="m-sis-run" cx="338" cy="207" r="2"/>
+            <circle class="m-sis-led" id="m-sis-stop" cx="345" cy="207" r="2"/>
+            <circle class="m-sis-led" id="m-sis-sf" cx="352" cy="207" r="2"/>
+            <circle class="m-sis-key" cx="362" cy="207" r="3.2"/>
+            <line class="m-sis-bow" id="m-sis-key" x1="362" y1="207" x2="362" y2="202.5"/>
+            <line class="m-sis-handle" x1="364" y1="216" x2="364" y2="224"/>
+            <circle class="m-sis-lamp" id="m-sis-l1t" cx="337" cy="217.5" r="1.6" data-point="sif1_tripped"/>
+            <circle class="m-sis-lamp" id="m-sis-l1r" cx="342" cy="217.5" r="1.6" data-point="sif1_tripped"/>
+            <circle class="m-sis-lamp" id="m-sis-l1b" cx="348" cy="217.5" r="1.6" data-point="sif1_bypass_lamp"/>
+            <circle class="m-sis-lamp" id="m-sis-l1n" cx="353" cy="217.5" r="1.6" data-point="sif1_normal_lamp"/>
+            <circle class="m-sis-lamp" id="m-sis-l2t" cx="337" cy="223.5" r="1.6" data-point="sif2_tripped"/>
+            <circle class="m-sis-lamp" id="m-sis-l2r" cx="342" cy="223.5" r="1.6" data-point="sif2_tripped"/>
+            <circle class="m-sis-lamp" id="m-sis-l2b" cx="348" cy="223.5" r="1.6" data-point="sif2_bypass_lamp"/>
+            <circle class="m-sis-lamp" id="m-sis-l2n" cx="353" cy="223.5" r="1.6" data-point="sif2_normal_lamp"/>
+          </g>
+          <text class="m-label-2" x="349" y="193" text-anchor="middle" data-tag="sis_mode:base" data-point="sis_mode">--</text>
+          <text class="m-label" id="m-sis-t" x="374" y="210" data-point="sis_mode">--</text>
+          <text class="m-label" id="m-sis-k" x="374" y="222" data-point="sis_key">--</text>
+          </g>
+          <!-- zone state -->
+          <text class="m-zone" x="400" y="128" text-anchor="middle">ZONE 01 &middot; PLANT ROOM</text>
+          <text class="m-zone" id="m-zone" x="400" y="144" text-anchor="middle">--</text>
+          <text class="m-comm" id="m-comm" x="400" y="162" text-anchor="middle"></text>
+        </svg>
+        <div class="mimic-where" id="mimic-where">Point at a value to see where it lives: its Modbus register, BACnet object and MQTT topic.</div>
+      </div>
+    </section>
+
+    <section class="panel p-trend">
+      <div class="panel-head"><span id="trend-title">Trend</span><span class="aside" id="trend-aside">--</span><button class="scale" id="trend-span" type="button" title="The trend's time span, from the station's history (this page only)">--</button><button class="scale" id="trend-scale" type="button" title="The trend's axes: operating range or full range (this page only)">--</button></div>
+      <div class="panel-body">
+        <div class="trend-legend" id="trend-legend"></div>
+        <div class="trend-wrap"><canvas id="trend"></canvas></div>
+      </div>
+    </section>
+
+    <section class="panel p-power">
+      <div class="panel-head"><span>Power &middot; one-line</span><span class="aside" id="power-aside">--</span></div>
+      <div class="panel-body">
+        <svg class="power" id="power" viewBox="0 268 600 72" role="img" aria-label="Power one-line: utility supply, incoming breaker, UPS and the ATM">
+          <!-- power one-line: the grid, CB-101 (EA-101 and ET-101 measure
+               after it, at the UPS input), UPS-101, its output switch, ATM-001 -->
+          <text class="m-label" x="50" y="280" text-anchor="middle">UTILITY</text>
+          <circle class="m-dev" id="m-src" cx="50" cy="302" r="18"/>
+          <path d="M38 302 Q44 292 50 302 T62 302" fill="none" stroke="#c4ccd8" stroke-width="1.5"/>
+          <line class="m-flow" id="m-flow0" x1="68" y1="302" x2="84" y2="302"/>
+          <!-- incoming supply breaker CB-101: the blade lifts when it opens -->
+          <line class="m-cb" id="m-cb" x1="84" y1="302" x2="104" y2="302"/>
+          <circle class="m-cb-t" cx="84" cy="302" r="2.5"/>
+          <circle class="m-cb-t" cx="104" cy="302" r="2.5"/>
+          <!-- CB-101's shunt trip coil XY-401A (SIS-01's SIF-2, energise to
+               trip), linked to the breaker's mechanism; red while energised -->
+          <g class="sis-only">
+          <line class="m-link" x1="94" y1="290" x2="94" y2="300" data-point="sif2_cb_trip"/>
+          <rect class="m-coil" id="m-xy401a" x="88" y="283" width="12" height="7" rx="1" data-point="sif2_cb_trip"/>
+          <text class="m-tag-l" x="103" y="289" data-tag="sif2_cb_trip" data-point="sif2_cb_trip">--</text>
+          </g>
+          <text class="m-label-2" x="94" y="316" text-anchor="middle" data-tag="mains_breaker" data-point="mains_breaker">--</text>
+          <text class="m-value" id="m-cb-v" x="94" y="331.5">--</text>
+          <line class="m-flow" id="m-flow1" x1="104" y1="302" x2="240" y2="302"/>
+          <text class="m-label-2" x="172" y="283" text-anchor="middle" data-tag="mains_voltage" data-point="mains_voltage">--</text>
+          <text class="m-value" id="m-et" x="172" y="297">--</text>
+          <text class="m-label-2" x="172" y="316" text-anchor="middle" data-tag="mains_ok" data-point="mains_ok">--</text>
+          <text class="m-value" id="m-ea" x="172" y="331.5">--</text>
+          <rect class="m-box" id="m-ups" x="240" y="276" width="150" height="62" rx="2"/>
+          <text class="m-label-2" x="250" y="290" data-tag="ups_battery:base" data-point="ups_battery">--</text>
+          <!-- the battery's state of health (UPS-101.SOH), which heat wears down -->
+          <text class="m-label" id="m-soh" x="299" y="290" data-point="ups_battery_health">--</text>
+          <text class="m-value" id="m-soc" x="380" y="290" text-anchor="end">--</text>
+          <text class="m-label" id="m-mode" x="250" y="301">--</text>
+          <!-- UPS-101's remote emergency power off input, closed by SIS-01's
+               power shutdown relay XY-401A: a normally open contact, closed
+               and red while PLC-01 reads it ACTIVE -->
+          <g class="sis-only" data-point="ups_epo">
+            <text class="m-epo-t" id="m-epo-t" x="375" y="301" text-anchor="end" data-point="ups_epo">--</text>
+            <line class="m-contact" id="m-epo" x1="379" y1="301" x2="387" y2="301" transform="rotate(-35 379 301)" data-point="ups_epo"/>
+            <circle class="m-cb-t" cx="379" cy="301" r="1.4"/>
+            <circle class="m-cb-t" cx="387" cy="301" r="1.4"/>
+          </g>
+          <rect x="250" y="312" width="50" height="8" fill="#1c2433" data-point="ups_battery"/>
+          <rect class="m-soc" id="m-soc-bar" x="250" y="312" width="0" height="8" data-point="ups_battery"/>
+          <!-- the low-battery cut-off, marked on the charge bar; beside it the
+               runtime UPS-101 estimates (UPS-101.RT) over its basis, the load
+               it is estimated at (JT-101), or why there is none: two lines a
+               full em apart (8.5 units), between the SUPPLY line and EPO at
+               301 and the charger's stage at 327.5, so that no two em boxes
+               overlap by more than a fifth and a descender ("output off")
+               stays more than a unit clear of the stage -->
+          <line class="m-cut" id="m-cut" x1="250" y1="309" x2="250" y2="323" visibility="hidden"/>
+          <text class="m-rt" id="m-rt" x="388" y="310" text-anchor="end" data-point="ups_runtime">--</text>
+          <text class="m-rt" id="m-rt-b" x="388" y="318.5" text-anchor="end" data-point="power_draw"></text>
+          <!-- inside UPS-101: its charger (a rectifier, UPS-101.CHGR) fed through
+               SIS-01's trip contact XY-301A, open when de-energised; the DC bus;
+               the battery behind its isolator BI-101, a contactor held closed by
+               its coil XY-301B, its blade lifted when open -->
+          <line class="m-dc" x1="244" y1="332" x2="248" y2="332"/>
+          <line class="m-dc no-sis-only" x1="248" y1="332" x2="257" y2="332"/>
+          <g class="sis-only">
+          <line class="m-contact" id="m-xy301a" x1="248" y1="332" x2="257" y2="332" data-point="sif1_charger_relay"/>
+          <circle class="m-cb-t" cx="248" cy="332" r="1.4"/>
+          <circle class="m-cb-t" cx="257" cy="332" r="1.4"/>
+          </g>
+          <line class="m-dc" x1="257" y1="332" x2="262" y2="332"/>
+          <g class="m-chgr" id="m-chgr" data-point="ups_charger">
+            <rect x="262" y="326.5" width="14" height="11" rx="1"/>
+            <line x1="262" y1="337.5" x2="276" y2="326.5"/>
+            <path d="M264 330 q1.2 -1.6 2.4 0 t2.4 0"/>
+            <line x1="270" y1="335" x2="274" y2="335"/>
+          </g>
+          <line class="m-dc" id="m-dcbus" x1="276" y1="332" x2="296" y2="332" data-point="ups_charger"/>
+          <g class="sis-only">
+          <rect class="m-coil" id="m-xy301b" x="298" y="324" width="9" height="4" rx="0.8" data-point="sif1_isolator_relay"/>
+          <line class="m-link" x1="302.5" y1="328" x2="302.5" y2="331" data-point="sif1_isolator_relay"/>
+          </g>
+          <line class="m-contact" id="m-bi101" x1="296" y1="332" x2="309" y2="332" data-point="battery_isolator"/>
+          <circle class="m-cb-t" cx="296" cy="332" r="1.4"/>
+          <circle class="m-cb-t" cx="309" cy="332" r="1.4"/>
+          <line class="m-dc" x1="309" y1="332" x2="314" y2="332"/>
+          <g class="m-cells" id="m-cells" data-point="ups_battery_fault">
+            <line x1="315" y1="326" x2="315" y2="338"/><line class="short" x1="318.5" y1="328.5" x2="318.5" y2="335.5"/>
+            <line x1="322" y1="326" x2="322" y2="338"/><line class="short" x1="325.5" y1="328.5" x2="325.5" y2="335.5"/>
+          </g>
+          <!-- the charger's stage (UPS-101.CHST) over the battery's current
+               (UPS-101.IB), with the charge mode beside the current while the
+               battery is still filling -->
+          <text class="m-label" id="m-chg-t" x="330" y="327.5" data-point="ups_charge_mode">--</text>
+          <text class="m-label" id="m-chg-i" x="330" y="335.5" data-point="ups_battery_current">--</text>
+          <line class="m-flow" id="m-flow2" x1="390" y1="302" x2="470" y2="302"/>
+          <text class="m-label-2" x="430" y="283" text-anchor="middle" data-tag="power_draw" data-point="power_draw">--</text>
+          <text class="m-value" id="m-jt" x="430" y="297">--</text>
+          <text class="m-label-2" x="430" y="316" text-anchor="middle" data-tag="ups_output_enable" data-point="ups_output_enable">--</text>
+          <text class="m-value" id="m-ena" x="430" y="331.5">--</text>
+          <rect class="m-box" id="m-load" x="470" y="276" width="116" height="62" rx="2"/>
+          <text class="m-label-2" x="480" y="290" data-fill="asset">--</text>
+          <text class="m-label" x="480" y="304">CRITICAL LOAD</text>
+          <text class="m-label" id="m-load-t" x="480" y="318">--</text>
+          <!-- ATM-001's PC's restart point beside its thermal shutdown -->
+          <text class="m-label" id="m-load-r" x="480" y="331.5" data-point="atm_thermal_shutdown"></text>
+        </svg>
+        <!-- the power controls: the breaker, the UPS output, the self-test
+             and its duration, the cut-off; written to the PLC like the rest -->
+        <div class="pwr-ctl" id="power-controls"></div>
+        <div class="mimic-where" id="power-where">Point at a value to see where it lives: its Modbus register, BACnet object and MQTT topic.</div>
+      </div>
+    </section>
+  </div>
+  <div class="col col-b">
+    <section class="panel p-camera">
+      <div class="panel-head"><span>CCTV &middot; <span data-fill="cam">--</span></span><span class="aside" id="cam-aside">--</span></div>
+      <div class="panel-body">
+        <div class="cam-wrap"><canvas id="cam" width="384" height="216"></canvas></div>
+        <div class="cam-events" id="cam-events"></div>
+      </div>
+    </section>
+
+    <section class="panel p-cdm">
+      <div class="panel-head"><span>Cash dispenser</span><span class="aside" id="cdm-aside">--</span></div>
+      <div class="panel-body">
+        <div class="cdm-grid">
+          <div>DISPENSER<span id="cdm-state">--</span></div>
+          <div>ATM MODE<span id="cdm-mode">--</span></div>
+          <div>NOTES PRESENTED<span id="cdm-notes">--</span></div>
+          <div>CASH PRESENTED<span id="cdm-cash">--</span></div>
+        </div>
+        <div class="cdm-cassettes" id="cdm-cassettes"></div>
+        <div class="cdm-last" id="cdm-last">No dispenser commands since the station started.</div>
+      </div>
+    </section>
+
+    <section class="panel p-comms">
+      <div class="panel-head"><span>Protocols</span><span class="aside" id="comms-aside">--</span></div>
+      <div class="panel-body scroll">
+        <table class="t" id="links"><thead><tr><th>Device</th><th>Connect to</th><th>Process</th><th>Status</th></tr></thead><tbody></tbody></table>
+      </div>
+    </section>
+  </div>
+  <div class="col col-c">
+    <section class="panel p-controls">
+      <div class="panel-head"><span>Security and controls</span><span class="aside" id="ctl-aside">--</span></div>
+      <div class="panel-body">
+        <div class="ctl-lock"><span data-fill="plc">--</span> offline: commands unavailable</div>
+        <div class="ctl-cols">
+          <div><div class="subhead">Commands</div><div id="controls"></div></div>
+          <div><div class="subhead">Setpoints</div><div id="setpoints"></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel p-alarms">
+      <div class="panel-head"><span>Alarm summary</span><span class="aside" id="al-aside">--</span></div>
+      <div class="panel-body scroll">
+        <table class="t" id="alarms"><thead><tr><th>Raised</th><th>Pri</th><th>Tag</th><th>State</th><th></th></tr><tr><th colspan="5">Description</th></tr></thead><tbody></tbody></table>
+        <div class="empty" id="alarms-empty">No alarms.</div>
+      </div>
+    </section>
+
+    <section class="panel p-journal">
+      <div class="panel-head"><span>Event journal</span><span class="aside">newest first</span></div>
+      <div class="panel-body"><div class="journal" id="journal"></div></div>
+    </section>
+  </div>
+</main>
+
+<!-- The safety controller's display: its cabinet front on the left, the
+     equipment it protects in the middle, its cause and effect, first-out
+     annunciator and settings on the right. Built from config/facility.yaml's
+     sis section by hmi.js, and drawn from what the station reads from SIS-01
+     over S7 and from the cabinet itself. -->
+<main class="grid sis-grid" id="sis-display" aria-label="Safety controller display">
+  <div class="col col-sa">
+    <section class="panel p-cabinet">
+      <div class="panel-head"><span>Cabinet front &middot; <span data-fill="sis">--</span></span><span class="aside" id="cab-aside">--</span></div>
+      <div class="panel-body">
+        <svg class="sis-svg" id="sis-cab" viewBox="0 0 360 458" role="img" aria-label="Safety controller cabinet front: nameplate, key switch, rack and pushbuttons">
+          <defs>
+            <linearGradient id="g-steel" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#59626c"/><stop offset="0.55" stop-color="#4b535c"/><stop offset="1" stop-color="#3d444c"/>
+            </linearGradient>
+            <linearGradient id="g-glass" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#101820"/><stop offset="0.45" stop-color="#0a1016"/><stop offset="1" stop-color="#121a22"/>
+            </linearGradient>
+            <linearGradient id="g-module" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0" stop-color="#3f454d"/><stop offset="1" stop-color="#353a41"/>
+            </linearGradient>
+            <radialGradient id="g-brass" cx="0.35" cy="0.3" r="0.8">
+              <stop offset="0" stop-color="#efd88a"/><stop offset="1" stop-color="#9c7c2c"/>
+            </radialGradient>
+            <radialGradient id="g-chrome" cx="0.35" cy="0.3" r="0.8">
+              <stop offset="0" stop-color="#e9edf1"/><stop offset="1" stop-color="#6d757e"/>
+            </radialGradient>
+          </defs>
+        </svg>
+      </div>
+    </section>
+    <section class="panel p-diag">
+      <div class="panel-head"><span>Diagnostic buffer</span><span class="aside" id="diag-aside">newest first</span></div>
+      <div class="panel-body scroll"><div class="diag" id="sis-diag"></div></div>
+    </section>
+  </div>
+  <div class="col col-sb">
+    <section class="panel p-plant">
+      <div class="panel-head"><span>Protected equipment &middot; ISA-5.1</span><span class="aside" id="plant-aside">--</span></div>
+      <div class="panel-body">
+        <div class="sis-held" id="sis-held"></div>
+        <svg class="sis-svg" id="sis-plant" viewBox="0 0 560 420" role="img" aria-label="The battery and the plant room as the safety functions see them, with their votes"></svg>
+        <div class="mimic-where" id="sis-where">Point at a value to see where it lives: its S7 address on the safety controller, its Modbus register and MQTT topic.</div>
+      </div>
+    </section>
+    <section class="panel p-strend">
+      <div class="panel-head"><span id="strend-title">Safety trend</span><span class="aside" id="strend-aside">--</span><button class="scale" id="strend-span" type="button" title="The trend's time span, from the station's history (this page only)">--</button><button class="scale" id="strend-scale" type="button" title="The trend's axes: operating range or full range (this page only)">--</button></div>
+      <div class="panel-body">
+        <div class="trend-legend" id="strend-legend"></div>
+        <div class="trend-wrap"><canvas id="sis-trend"></canvas></div>
+      </div>
+    </section>
+  </div>
+  <div class="col col-sc">
+    <section class="panel p-ce">
+      <div class="panel-head"><span>Cause and effect</span><span class="aside" id="ce-aside">--</span></div>
+      <div class="panel-body"><table class="t ce" id="sis-ce"><thead></thead><tbody></tbody></table></div>
+    </section>
+    <section class="panel p-fo">
+      <div class="panel-head"><span>First-out annunciator</span><span class="aside" id="fo-aside">ISA-18.1</span></div>
+      <div class="panel-body">
+        <div class="fo-grid" id="sis-fo"></div>
+        <div class="fo-buttons">
+          <button class="pb pb-ack" id="fo-ack" type="button">ACK</button>
+          <button class="pb pb-test" id="fo-test" type="button" title="Lamp test of this display's annunciator (this page only)">TEST</button>
+        </div>
+      </div>
+    </section>
+    <section class="panel p-set">
+      <div class="panel-head"><span>Safety settings &middot; <span id="set-block">--</span></span><span class="aside" id="set-aside">--</span></div>
+      <div class="panel-body scroll"><table class="t set" id="sis-set"><thead><tr><th>Tag</th><th>Value</th><th>Approved</th><th></th></tr></thead><tbody></tbody></table></div>
+    </section>
+  </div>
+</main>
+
+<div class="foot">
+  <span id="f-left">--</span>
+  <span id="f-lab">--</span>
+  <span id="f-right">--</span>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="d-head">
+  <div class="dialog">
+    <div class="d-head" id="d-head">CONFIRM OPERATOR COMMAND</div>
+    <div class="d-body" id="d-body"></div>
+    <div class="d-foot">
+      <button class="btn small" type="button" id="d-cancel">Cancel</button>
+      <button class="btn warn small" type="button" id="d-ok">Execute</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<div class="lost">
+  <div>
+    <div class="l1">STATION SERVER LINK LOST</div>
+    <div class="l2" id="lost-t">No data from the station server. Reconnecting...</div>
+  </div>
+</div>
+
+<script src="/static/hmi.js"></script>
+</body>
+</html>

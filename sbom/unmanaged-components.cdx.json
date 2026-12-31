@@ -1,0 +1,142 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:c13751a2-5b6b-5991-a313-3cd8651b8cfa",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "bom-ref": "gocortexbrokenbank-image",
+      "name": "gocortexio/gocortexbrokenbank",
+      "version": "1.8.0",
+      "purl": "pkg:docker/gocortexio/gocortexbrokenbank@1.8.0"
+    },
+    "properties": [
+      {
+        "name": "gocortex:sbom-scope",
+        "value": "Only the components the Dockerfile installs outside any package manager. Everything else is recorded by dpkg, pip, npm or Maven: scan the image for those."
+      },
+      {
+        "name": "gocortex:generated-by",
+        "value": "scripts/generate-runtime-sbom.py"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/php@8.4.26",
+      "publisher": "The PHP Group",
+      "name": "php",
+      "version": "8.4.26",
+      "description": "PHP runtime, built from the official php.net source release as Apache mod_php (libphp.so), the CLI, php-cgi and phpdbg. Installed with make install, so no package manager records it.",
+      "purl": "pkg:generic/php@8.4.26",
+      "cpe": "cpe:2.3:a:php:php:8.4.26:*:*:*:*:*:*:*",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://www.php.net/distributions/php-8.4.26.tar.gz",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "c248abaebc4bb777b80968f0760da0da8e989836e896c9ff637b6775d7d37662"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://www.php.net/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gocortex:installed-by",
+          "value": "Dockerfile: source build (make install); tarball SHA-256 verified before build"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/usr/local/bin/php"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/usr/local/bin/php-cgi"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/usr/local/bin/phpdbg"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/usr/lib/apache2/modules/libphp.so"
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "bom-ref": "pkg:generic/apache/tomcat@8.5.0",
+      "publisher": "The Apache Software Foundation",
+      "name": "tomcat",
+      "version": "8.5.0",
+      "description": "Apache Tomcat, unpacked from the upstream binary tarball into /opt/tomcat. No package manager records it.",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b5385ef102253cc96919b2e5cd0010f65495479d6ef32baf5379fa79e8c81800"
+        }
+      ],
+      "purl": "pkg:generic/apache/tomcat@8.5.0",
+      "cpe": "cpe:2.3:a:apache:tomcat:8.5.0:*:*:*:*:*:*:*",
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://archive.apache.org/dist/tomcat/tomcat-8/v8.5.0/bin/apache-tomcat-8.5.0.tar.gz",
+          "hashes": [
+            {
+              "alg": "SHA-256",
+              "content": "b5385ef102253cc96919b2e5cd0010f65495479d6ef32baf5379fa79e8c81800"
+            }
+          ]
+        },
+        {
+          "type": "website",
+          "url": "https://tomcat.apache.org/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gocortex:installed-by",
+          "value": "Dockerfile: binary tarball; tarball SHA-256 verified before unpacking"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/opt/tomcat"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "gocortexbrokenbank-image",
+      "dependsOn": [
+        "pkg:generic/php@8.4.26",
+        "pkg:generic/apache/tomcat@8.5.0"
+      ]
+    },
+    {
+      "ref": "pkg:generic/php@8.4.26",
+      "dependsOn": []
+    },
+    {
+      "ref": "pkg:generic/apache/tomcat@8.5.0",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "assemblies": [
+        "gocortexbrokenbank-image"
+      ]
+    }
+  ]
+}

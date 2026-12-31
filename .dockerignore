@@ -10,6 +10,29 @@ __pycache__/
 .pytest_cache/
 .coverage
 
+# This file itself: the build reads it, but nothing in the image needs it.
+.dockerignore
+
+# The facility controller is a separate container with its own Dockerfile and
+# build context (facility-controller/Dockerfile), and the SBOMs describe both
+# images from the outside. Neither belongs in the banking image, and keeping
+# them out stops a facility-only change from invalidating its COPY layer.
+facility-controller/
+sbom/
+
+# Output the image's npm and Maven steps produce for themselves. Those steps
+# run before `COPY . .`, so a copy left in a working tree would otherwise be
+# laid over the image's own (undoing the patches made to
+# react-app/node_modules, for one). The exploit-app build regenerates
+# servlet-locale.properties from config/localise.yaml, so the image keeps the
+# generated copy rather than the committed one.
+react-app/node_modules/
+ticker-service/node_modules/
+exploit-app/target/
+exploit-app/src/main/resources/servlet-locale.properties
+vulnerable_data/payloads/target/
+vulnerable_data/payloads/evil.jar
+
 # NOTE: We intentionally DON'T ignore:
 # - .env files (to test secret detection)
 # - vulnerable_data/ (contains test secrets)

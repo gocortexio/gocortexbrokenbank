@@ -1,0 +1,2190 @@
+# SPDX-FileCopyrightText: GoCortexIO
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# GoCortex Broken Bank - Facility Controller configuration
+#
+# The facility-controller container simulates the plant room and ATM
+# enclosure at the Olympus Mons branch. One shared plant model is exposed over
+# Modbus/TCP, BACnet/IP and MQTT, and its safety controller SIS-01 over
+# S7comm, so a change made over one protocol is visible over the others. This
+# file is the single source of truth for the point map: every point lists
+# where it appears in each protocol.
+#
+# docker-compose bind-mounts config/ read-only into the container, so edits
+# here take effect on a restart without rebuilding. Vendor and product names
+# below are fictional.
+
+site:
+  id: "MARS-OLY-01"
+  name: "Olympus Mons Branch"
+  # ATM-001 is the SpaceATM terminal (port 7777 on the banking container),
+  # installed through the branch wall. Its safe, with the cash dispenser,
+  # opens into the plant room this container simulates.
+  asset: "ATM-001"
+  asset_model: "SpaceATM SA-7000"
+  asset_serial: "VIC-SA-003847"
+  # The bank's sign on the ATM's topper, as CAM-01 sees it, and how the
+  # station shows money.
+  brand: "MARS BANKING INITIATIVE"
+  currency_symbol: "$"
+  locale: "en-AU"
+
+protocols:
+  modbus:
+    port: 502
+    unit_id: 1
+    # Returned by Modbus function 43 / 14 (read device identification), the
+    # request most scanners send first. The user application name (object 6)
+    # is user_application_name if set here, otherwise site.name.
+    vendor_name: "Mars Industrial Controls"
+    product_code: "MIC-PLC-2000"
+    revision: "v3.2.1"
+    product_name: "Site Alarm and Access Controller"
+    vendor_url: "https://mars-industrial.example"
+    # The container's own BMS poller connects from this fixed loopback port,
+    # so it can be told apart from anything else, including other local clients.
+    bms_source_port: 47902
+    # The plant monitoring station (the hmi section below) polls from this
+    # port. Its reads are not logged; its writes are, as actor "hmi".
+    hmi_source_port: 47905
+  bacnet:
+    port: 47808
+    device_instance: 260001
+    device_name: "MARS-OLY-01 BMS"
+    # What a BACnet client shows for the device. The vendor name, vendor id 260
+    # and firmware 0.8.5 stay those of bacnet-stack: they are the fingerprint.
+    model_name: "MIC-BMS-2000"
+    location: "Olympus Mons Branch, plant room behind ATM-001"
+    description: "Building management controller for ATM-001"
+    # Fixed UDP source ports for the container's own BACnet clients, so the
+    # sniffer can tell housekeeping from real requests.
+    bridge_source_port: 47900
+    bms_source_port: 47901
+    hmi_source_port: 47906
+  mqtt:
+    port: 1883
+    root: "mars/oly01/atm001"
+    # Fixed source ports for the plant's own client (not logged) and the
+    # simulated camera (logged with simulated true).
+    plant_source_port: 47904
+    # The station's own MQTT client id, as the broker and the sniffer see it.
+    hmi_client_id: "hmi-siteview-01"
+    camera_source_port: 47903
+    hmi_source_port: 47907
+    # Every point is published every timing.mqtt_publish_seconds. A command,
+    # setpoint or status point also goes out the moment it changes, and a
+    # sensor the moment it has moved by more than this percentage of its
+    # display range since it was last published (0: the periodic pass only).
+    # A sensor's own mqtt.deadband, in its unit, takes the place of this one
+    # (0: every change; AS-100.XT has it).
+    sensor_deadband_percent: 1
+    # A retained message left on the broker with the BMS service account.
+    # Deliberate: this is the kind of secret that ends up on a shared bus.
+    config_topic: "mars/oly01/config/bms"
+    config_payload:
+      bms_host: "facility-controller"
+      bms_user: "bms-svc"
+      bms_password: "Mars-BMS-2028!"
+      note: "service account for the branch BMS"
+  # SIS-01, the safety controller (the sis section below), is engineered over
+  # S7comm: ISO-on-TCP (RFC 1006) on port 102. It answers rack 0 in any of
+  # these slots, so a client's default slot (0, 1 or 2) always connects. No
+  # authentication and no password: what a client may do depends only on
+  # SIS-01's key (sis below), which SZL 0x0232 reports as protection level
+  # 1 in PROGRAM (everything), 2 in REMOTE (writes to DB2 and DB100 only) and
+  # 3 in RUN (reading only).
+  s7:
+    port: 102
+    rack: 0
+    slots: [0, 1, 2]
+    # Setup communication grants the smaller of the client's PDU size and
+    # max_pdu (never less than 240, the least an S7 CPU grants), and of its
+    # parallel jobs and max_jobs. An answer that would not fit the PDU granted
+    # is sent in parts (SZL) or refused (read var).
+    max_pdu: 480
+    max_jobs: 2
+    # Connections for outside clients. The station's and the historian's are
+    # reserved on top of these, as a real CPU reserves its OP and PG
+    # connections, so a client that takes all of them shuts out other
+    # clients but never the station.
+    max_connections: 16
+    # A connection with no complete request for this long is closed, with
+    # FIN. Long enough for an HMI or a historian that stays connected.
+    idle_seconds: 180
+    # The station reads SIS-01 from this loopback port (nothing it does there
+    # is logged); the site historian, simulated activity, from this one.
+    hmi_source_port: 47908
+    historian_source_port: 47909
+
+# The plant monitoring station: a web HMI served by its own process in the
+# facility container. It reads the plant the way a real SCADA HMI does, as a
+# Modbus master, a BACnet client and an MQTT subscriber, so a service that is
+# stopped, killed or broken shows up as a communication failure. It has no
+# login and no CSRF protection, by design.
+hmi:
+  port: 8084
+  product: "MIC SiteView HMI"
+  version: "3.2.1"
+  operator: "GUEST"
+  # The access level the station grants that operator. There is no login, so
+  # anyone who opens the page has it.
+  access_level: "ENGINEER"
+  modbus_poll_seconds: 1
+  bacnet_poll_seconds: 3
+  services_poll_seconds: 2
+  # SIS-01 over S7comm: status, settings, outputs and LEDs, once a second.
+  sis_poll_seconds: 1
+  # The camera reports its status every timing.camera_status_seconds (30);
+  # older than this, it is treated as offline.
+  camera_stale_seconds: 75
+  # The station's history, which both trends draw from: two hours at one
+  # sample every five seconds, so the slow runs (BOOST from 85 % to SIF-1's
+  # trip, the FLOAT case, SIF-2's hold, the ATM's thermal cycling) fit. Each
+  # trend shows the first of trend_spans_minutes and the operator steps
+  # through the others on the page (SPAN, this page only), each at most
+  # history_minutes.
+  history_minutes: 120
+  history_step_seconds: 5
+  trend_spans_minutes: [30, 120]
+  supervisor_socket: "/var/run/supervisor.sock"
+  # The names the station gives the devices it talks to, and the process in
+  # this container that serves each one (from supervisord's process table).
+  # "station" is the station itself.
+  devices:
+    plc: {id: "PLC-01", service: "facility"}
+    bms: {id: "BMS-01", service: "bacserv"}
+    bus: {id: "BUS-01", service: "mosquitto"}
+    cam: {id: "CAM-01", service: "facility"}
+    # SIS-01 runs inside the facility process, beside PLC-01, so stopping
+    # that process takes both down (a real SIS has its own hardware).
+    sis: {id: "SIS-01", service: "facility"}
+    station: {id: "HMI-01", service: "hmi"}
+  # The trend's pens, in order. Each axis is drawn on its operating range
+  # from trend_axes (low, high), or, for a side with no entry, on the union
+  # of its pens' display ranges; the operator can switch a trend to that
+  # full range and back on the page (SCALE), which sends nothing.
+  trend:
+    - {point: enclosure_temp, axis: left}
+    - {point: temp_setpoint, axis: left}
+    - {point: humidity, axis: right}
+    - {point: ups_battery, axis: right}
+    - {point: cassette_level, axis: right}
+    - {point: fan_speed, axis: right}
+    - {point: ups_battery_temp, axis: left}
+  trend_axes:
+    left: [10, 50]
+  # The SIS-01 display's trend: SIF-1's three battery sensors against UPS-101's
+  # own and the enclosure, and SIF-2's smoke detector. Its left axis reaches
+  # 80 degC so the runaway (60) and the vent (70) are drawn, not flattened
+  # at the edge; a value past either axis still gets an off-scale mark.
+  sis_trend:
+    - {point: sis_tt301a, axis: left}
+    - {point: sis_tt301b, axis: left}
+    - {point: sis_tt301c, axis: left}
+    - {point: ups_battery_temp, axis: left}
+    - {point: enclosure_temp, axis: left}
+    - {point: sis_at401, axis: right}
+  sis_trend_axes:
+    left: [10, 80]
+    right: [0, 25]
+  # Alarm thresholds the station applies to what it reads, and the warning
+  # band the page colours before them.
+  alarms:
+    ups_low_percent: 20
+    cassette_low_percent: 20
+    warning_percent: 40
+    over_temperature_warning_margin: 2.0
+    cash_out_bundles: 3
+    cash_out_window_seconds: 60
+    # UPS-101.LBCO above this raises "UPS low-battery cut-off raised": a cut-off
+    # this high drops the load early in any outage.
+    ups_cutoff_warning_percent: 30
+    # UPS-101.TB (the UPS's own battery sensor, read from PLC-01) at or above
+    # this raises "UPS-101 battery temperature high" (degC): the BPCS's
+    # warning, before SIS-01's trip at TAHH-301.SP.
+    ups_battery_temp_warning: 40.0
+    # SIS-01.HB unchanged for this long while SIS-01 answers raises "SIS-01
+    # heartbeat lost" (seconds).
+    sis_heartbeat_seconds: 5
+    # The BPCS's cross-check of SIS-01's battery sensors: the median of
+    # TT-301A to C (over S7) more than this far from UPS-101.TB (from PLC-01)
+    # for sis_bpcs_seconds raises "SIS-01 battery sensors disagree with
+    # UPS-101" (degC, s). The calibration offsets keep them 0.1 apart.
+    sis_bpcs_tolerance: 3.0
+    sis_bpcs_seconds: 30
+  # Alarms that leave the alarm list as soon as they return to normal, without
+  # an acknowledgement: the routine ones, so the Mars grid's failover and a
+  # technician's visit do not leave the list full. Their raise and return are
+  # still in the journal and the netbank_facility stream. "maintenance" covers
+  # the maintenance-mode alarm and the low-severity tamper raised while
+  # maintenance mode is on. Every other alarm stays listed, returned to normal
+  # but unacknowledged, until an operator acknowledges it, including the
+  # alarms for the breaker, the UPS self-test, the UPS output, the cut-off and
+  # the ATM's thermal shutdown, so a remote hand on the power leaves a mark.
+  self_clearing_alarms: [mains_fail, ups_battery, maintenance]
+  # How far a BMS-01 (BACnet) reading may differ from PLC-01's before the
+  # station raises a mismatch: per sensor, a default, and for setpoints. A
+  # setpoint is held at its register's resolution (0.1 degC), so the two agree
+  # exactly; the setpoint tolerance is half that resolution plus a margin for
+  # the float rounding of a BACnet REAL.
+  bms_tolerance:
+    default: 1.0
+    setpoint: 0.051
+    enclosure_temp: 1.5
+    humidity: 3.0
+    ups_battery: 3.0
+
+timing:
+  tick_seconds: 1
+  telemetry_seconds: 60
+  mqtt_publish_seconds: 10
+  bacnet_sync_seconds: 5
+  # Baseline traffic, flagged simulated. These are the lookalikes a detection
+  # has to be tuned against. Overridable with FACILITY_BMS_POLL_SECONDS and
+  # FACILITY_SERVICE_VISIT_MINUTES.
+  bms_poll_seconds: 30
+  # The site historian reads SIS-01's status block (DB1) and outputs over
+  # S7comm this often (the first 20 s after the start), on one connection
+  # from protocols.s7.historian_source_port.
+  sis_historian_seconds: 30
+  # A fresh site is quiet: the first technician visit comes two hours after
+  # start, then one every four hours.
+  service_visit_minutes: 240
+  service_visit_first_minutes: 120
+  service_visit_duration_minutes: 4
+  # XY-102 relocks this long after a release; a siren switched on by hand
+  # (a test) stops after siren_test_seconds, one the alarm sounds after
+  # XA-100.DUR. A latched intrusion sounds the siren again when another zone
+  # opens, at most siren_resound_limit times (0: never).
+  strike_release_seconds: 10
+  siren_test_seconds: 5
+  siren_resound_limit: 3
+  # PLC-01's discrepancy check on CB-101: a close command not followed by the
+  # breaker's auxiliary contact within this many seconds raises CB-101.FTC
+  # (failed to close), latched until the next good close or an open command.
+  breaker_close_feedback_seconds: 2
+  # A write to TIC-101.SP or FAN-101.OVR within this many seconds before
+  # TAH-101 or ATM-001.TSD changes is logged as its cause (source_ip,
+  # simulated); after that, the latest such write that still holds its point
+  # away from its default (a setpoint left high, a fan left starved), however
+  # old, so an ATM kept cycling is never logged as the plant's own. The window
+  # is two and a half to three of the enclosure's time constants with the fan
+  # nearly stopped (212 s at 2%, 240 s stopped), well beyond the three to four
+  # and a half minutes a forced-low fan or a 35 degC setpoint takes to reach
+  # 30 degC.
+  thermal_cause_seconds: 600
+  # A utility outage, flagged simulated (actor "utility"): the Mars grid
+  # drops, EA-101 fails, the UPS carries ATM-001 on battery, then the mains
+  # returns and the UPS fails back. 0 turns it off.
+  mains_outage_minutes: 180
+  mains_outage_first_minutes: 45
+  mains_outage_seconds: 120
+  # After a thermal shutdown ATM-001's PC boots for this long once the
+  # enclosure has cooled to physics.atm_restart_temp, then reports again.
+  atm_boot_seconds: 45
+  # CAM-01 publishes its status this often, and at once when recording or
+  # presence changes. Its analytics hold a person as present for
+  # camera_linger_seconds after they leave the fascia. After a power cut it
+  # boots for camera_boot_seconds before it is back on the bus.
+  camera_status_seconds: 30
+  camera_linger_seconds: 10
+  camera_boot_seconds: 20
+
+# The plant's physical model. Every value the station shows is an input or is
+# derived from the inputs with these numbers; the points' defaults below are
+# the steady state they give.
+physics:
+  # TAH-101 is raised at over_temperature and clears over_temperature_clear_band
+  # degrees lower.
+  over_temperature: 30.0
+  over_temperature_clear_band: 1.0
+  # The enclosure is a heat balance, cooled by air from the plant room
+  # (plant_room_temp, degC). Its heat: the powered equipment inside it (the
+  # base load, the fan's motor and the dispenser's pick motor; the camera is
+  # on the canopy outside), UPS-101's own losses (below) and the heat UPS-101's
+  # battery gives it by its own temperature (the battery section below). The
+  # air carries mcp x airflow x (T - plant_room_temp) away, mcp being
+  # nominal_heat_w / enclosure_heat_rise (W/K at an airflow of 1). The airflow
+  # is the natural draught, plus the fan's speed as a fraction, plus
+  # door_open_airflow while the enclosure door is open. The draught is a stack
+  # flow: natural_airflow at a rise of natural_rise_ref over the room, growing
+  # with the square root of the rise, between natural_airflow_min and
+  # natural_airflow_max (about 0.068 at the rest's 4 degC rise, 0.125 at 13.5,
+  # the PC's shutdown). The air's heat capacity is thermal_time_constant x mcp
+  # (about 5.4 kJ/K, a lab figure about a twentieth of a real cabinet's), so
+  # it moves in minutes. nominal_heat_w is the enclosure's heat at the
+  # shipped rest (380 W of equipment and 22.8 W of UPS-101's losses) and
+  # enclosure_heat_rise, with natural_airflow, is set so that the fan holds
+  # 22.0 degC at 60%; at 5% the enclosure heads for about 32.5 degC, at 1% for
+  # about 35.2. With no power there is no heat of the equipment, and the
+  # enclosure cools to the plant room, slowly at the end as the draught
+  # falls away. TT-101 reads the air with temperature_noise; the noise is the
+  # transmitter's, never the air's.
+  plant_room_temp: 18.0
+  enclosure_heat_rise: 2.6721
+  nominal_heat_w: 402.8
+  natural_airflow: 0.125
+  natural_rise_ref: 13.5
+  natural_airflow_min: 0.05
+  natural_airflow_max: 0.30
+  door_open_airflow: 1.0
+  thermal_time_constant: 36
+  temperature_noise: 0.01
+  # TIC-101 drives FAN-101 to hold the setpoint: the speed at which the
+  # enclosure would settle there with nominal_heat_w (the draught at the
+  # setpoint's rise counted in), plus fan_gain % for each degree TT-101 reads
+  # it above the setpoint, never below fan_min_speed. FAN-101.OVR above 0 is a
+  # manual speed.
+  fan_min_speed: 5
+  fan_gain: 20
+  # MT-101: the enclosure breathes plant-room air (plant_room_rh %, at
+  # plant_room_temp), so it holds the room's moisture and its relative
+  # humidity falls as it warms: 45% at 22 degC, about 38% at 25 degC, 28% at
+  # 30 degC. humidity_noise is the sensor's.
+  plant_room_rh: 57.64
+  humidity_noise: 0.05
+  # JT-101, what the enclosure draws (W): base_load_w (ATM-001's PC, display
+  # and dispenser electronics), the fan's rated power times the cube of its
+  # speed (the fan affinity law), the camera, and the pick motor while the
+  # dispenser picks or purges notes, plus the meter's noise. 410 W with the
+  # fan at 60%, 457 W at 100%; 0 W with no power. The noise is in the reading
+  # only: the battery's drain and heat follow the load itself.
+  base_load_w: 367
+  fan_rated_w: 60
+  camera_w: 30
+  pick_motor_w: 85
+  power_noise_w: 3
+  # UPS-101: on battery the load drains what the battery can deliver, its
+  # capacity ups_capacity_wh (at 25 degC, new) at its state of health and
+  # its own temperature (battery_capacity_table below): about 56 minutes at
+  # 410 W from full at the shipped rest, 0.03% a second. The charger puts
+  # ups_charge_w back while the mains is present (a 120 s outage takes off
+  # 3.6%, recharged in about 8 minutes). The UPS switches its output off
+  # (UPS-101.OUT) when the battery falls to its low-battery cut-off
+  # (UPS-101.LBCO, a setpoint below) with the mains still out, and back on
+  # when the mains returns.
+  ups_capacity_wh: 386
+  ups_charge_w: 100
+  # UPS-101 sits in the enclosure, and its own losses heat it: its standby
+  # electronics while it is alive (ups_standby_w), on the mains its line loss
+  # (1 / ups_line_efficiency - 1 of the load), on battery its inverter's
+  # (1 / ups_inverter_efficiency - 1), and its charger's (1 /
+  # ups_charger_efficiency - 1 of what the charger delivers). 22.8 W at the
+  # shipped rest, about 66 W on battery at 410 W, about 38 W while it
+  # recharges. The losses are heat in the enclosure only: on battery the
+  # battery is drained by the load alone (UPS-101's discharge law is a
+  # simplification that leaves the inverter's loss out of the drain).
+  ups_standby_w: 10
+  ups_line_efficiency: 0.97
+  ups_charger_efficiency: 0.88
+  ups_inverter_efficiency: 0.88
+  # What the battery can deliver follows its own temperature (UPS-101.TB, not
+  # TT-101), as a lead-acid battery's capacity does: the share of its
+  # capacity, [degC, share], linear between the points and flat beyond the
+  # ends. A little more when warm (1.02 at 40 degC), less when cold (0.85 at
+  # 0 degC): 0.984 at the rest's 22.3 degC, so 386 Wh delivers about 380.
+  # Heat does not take tonight's runtime; it takes the battery's life
+  # (battery_ageing_lab_percent_per_hour below). UPS-101.RT reports the
+  # runtime left down to the cut-off at the present load, charge, state of
+  # health and battery temperature: 50 minutes at the shipped steady state.
+  battery_capacity_table: [[-15, 0.65], [0, 0.85], [25, 1.00], [40, 1.02]]
+  # The battery's state of health (UPS-101.SOH, % of a new string's
+  # capacity) falls with time at temperature: by this many % an hour for
+  # every doubling of the ageing rate above battery_heat_reference_temp (the
+  # rate doubles every battery_heat_doubling_degc), so not at all at or below
+  # 25 degC, about 2.7 % an hour at 31.3 degC, 15 % an hour at 45. A lab
+  # figure, about ten thousand times a real VRLA string's (which loses a
+  # fifth of its capacity in about five years at 25 degC), so that heat held
+  # for an hour shows in a session. A replaced battery starts at 100 %.
+  battery_ageing_lab_percent_per_hour: 5.0
+  # The string's voltages, for UPS-101.IB (its current, the charger's or the
+  # load's power over the battery's voltage): 24 cells; at rest 1.98 V a cell
+  # empty plus 0.15 V a cell at full charge; held by the charger at 2.27 V a
+  # cell on FLOAT and 2.40 V on BOOST, with no temperature compensation.
+  battery_cells: 24
+  battery_ocv_empty: 1.98
+  battery_ocv_span: 0.15
+  battery_float_v_per_cell: 2.27
+  battery_boost_v_per_cell: 2.40
+  # ATM-001's PC protects itself: at atm_shutdown_temp (ATM-001.TSD) it shuts
+  # down and stops reporting, so the dispenser refuses cash, and it boots
+  # again (timing.atm_boot_seconds) once the enclosure has cooled to
+  # atm_restart_temp. While it is down the enclosure loses atm_pc_w of its
+  # heat and power draw (part of base_load_w), so it cools, the PC comes back
+  # and heats it again: a held-high setpoint or a starved fan makes the ATM
+  # cycle. TIC-101 at its 35 degC limit settles the enclosure at about
+  # 32.5 degC (fan at fan_min_speed), reaching 31.5 in about 7 minutes; the
+  # fan forced to 1% reaches it in about 4. TAH-101 (30 degC) comes first.
+  atm_shutdown_temp: 31.5
+  atm_restart_temp: 28.0
+  atm_pc_w: 250
+  # ET-101 while EA-101 reads OK.
+  mains_voltage: 230.0
+  mains_voltage_noise: 0.4
+  # CDM-101, the cash dispenser: the cassettes as loaded on each refill
+  # ([denomination, notes]), the most notes one bundle can hold, how fast it
+  # picks (notes a second, never quicker than cdm_min_pick_seconds a bundle),
+  # how long the person at the fascia takes to take a bundle, and the
+  # technician's purge test (notes into the reject bin, and how long it runs).
+  cdm_cassettes: [[20, 2000], [50, 2000], [50, 2000], [100, 2000]]
+  cdm_max_notes: 40
+  cdm_pick_notes_per_second: 10
+  cdm_min_pick_seconds: 1.5
+  cdm_take_seconds: 3
+  cdm_purge_notes: 4
+  cdm_purge_seconds: 2
+  # UPS-101's battery has a temperature of its own (UPS-101.TB, and SIS-01's
+  # TT-301A to C on the same blocks). It gains the heat the battery makes and
+  # gives heat to the enclosure's air through a conductance of
+  # battery_cooling_still_w_per_k plus battery_cooling_fan_w_per_k times
+  # FAN-101's speed as a fraction (W/K): 4.3 W/K with the fan at 60%, 2.53 at
+  # 1%. Whatever it gives, G x (T_b - T_e), the enclosure receives in the same
+  # tick, either way: a battery hotter than the air heats it, after its
+  # charger has stopped too, until it has cooled; a cooler one takes heat
+  # from it. base_load_w was set with the battery's float heat at the shipped
+  # rest (about 1.24 W) inside it, so the enclosure takes the battery's heat
+  # less that share while the load is powered, and the rest is unchanged.
+  # Its heat capacity is a lab figure, about a twentieth of a real 380 Wh
+  # block's, so a heating takes minutes, not hours: the time constant is
+  # about 105 s at 60% and 180 s at 1%. FACILITY_BATTERY_HEAT_CAPACITY
+  # overrides it for a short slot (150 brings SIF-1's trip from 15 minutes
+  # to about 5). The heat it makes:
+  #   charging  battery_charge_loss of ups_charge_w while the charger runs
+  #             and the battery is below 100% (10 W)
+  #   gassing   above battery_gassing_soc the overcharge current of the
+  #             charge mode (UPS-101.CHG) heats it: battery_float_heat_w on
+  #             FLOAT, battery_boost_heat_w on BOOST, at the reference
+  #             temperature, doubling every battery_heat_doubling_degc
+  #   discharge battery_discharge_loss of the load while the UPS is on battery
+  # At rest it sits 0.3 degC above the enclosure (22.3). UPS-101.CHST reports
+  # the charger's stage from the same figures: BULK below battery_gassing_soc
+  # (charging, no overcharge: BOOST heats the battery no more than FLOAT
+  # there), ABSORPTION from it, FLOAT or BOOST once full, DISCHARGING on
+  # battery, OFF with the charger stopped, CURRENT LIMIT in a runaway; and
+  # UPS-101.IB the battery's current.
+  # With BOOST and the fan forced to 1% the heat outruns the cooling: SIF-1
+  # trips at 45 degC after about 15 to 20 minutes. Past battery_runaway_temp the
+  # VRLA battery runs away on its charge current: it heats itself by
+  # battery_runaway_heat_w while the charger runs (UPS-101.CHGR ON), and
+  # cutting the charger stops the runaway (before about 66 degC at 450 J/K,
+  # 60 at 150). At battery_vent_temp the battery vents and has failed
+  # (UPS-101.BFLT): UPS-101 can no longer run on it, and the vent puts smoke
+  # into the plant room for battery_vent_seconds. A technician replaces a
+  # failed battery at battery_replacement_soc.
+  battery_heat_capacity_j_per_k: 450
+  battery_cooling_still_w_per_k: 2.5
+  battery_cooling_fan_w_per_k: 3.0
+  battery_float_heat_w: 1.5
+  battery_boost_heat_w: 12.0
+  battery_heat_reference_temp: 25.0
+  battery_heat_doubling_degc: 10.0
+  battery_gassing_soc: 90.0
+  battery_charge_loss: 0.10
+  battery_discharge_loss: 0.04
+  battery_runaway_temp: 60.0
+  battery_runaway_heat_w: 150.0
+  battery_vent_temp: 70.0
+  battery_vent_seconds: 120
+  battery_temp_noise: 0.02
+  battery_replacement_soc: 100.0
+  # The plant room's smoke at SIS-01's detector AT-401 (obscuration, %/m):
+  # it rises by smoke_vent_rate a second while the battery vents and clears
+  # with a time constant of smoke_clear_seconds (the room's ventilation). A
+  # vent peaks at about 20 %/m and passes SIF-2's 8 %/m about 42 s after
+  # it starts. The heat detector TT-401, at the ceiling, reads the plant room
+  # plus heat_detector_coupling of the enclosure's rise above it (18.4 degC at
+  # rest, about 19.35 at the hottest the ATM runs).
+  smoke_vent_rate: 0.2
+  smoke_clear_seconds: 300
+  heat_detector_coupling: 0.1
+  # The lab's time compression. Powers, voltages, currents, efficiencies, set
+  # points and steady states are real-life values; three things run faster
+  # than on a real site so that a session shows them: the enclosure's air
+  # (its heat capacity, thermal_time_constant x nominal_heat_w /
+  # enclosure_heat_rise, is a lab figure), the battery's heating
+  # (battery_heat_capacity_j_per_k) and its ageing
+  # (battery_ageing_lab_percent_per_hour). Each entry gives its real-life
+  # figure; the factor is the real heat capacity over the lab one, or the lab
+  # rate over the real one, worked out from the values in force, so a slot
+  # that lowers the battery's heat capacity (FACILITY_BATTERY_HEAT_CAPACITY)
+  # states its own factor. Everything else runs at real time: the grid's
+  # outages, UPS-101's charge and discharge, the smoke, every timer. The
+  # plant room is not modelled: it is held at plant_room_temp. The station
+  # states every factor where its effect is seen (its footer and its trends)
+  # and the label of each entry is how it names it.
+  lab_compression:
+    enclosure: {label: "enclosure", real_heat_capacity_j_per_k: 108000}
+    battery_heating: {label: "battery heating", real_heat_capacity_j_per_k: 9000}
+    battery_ageing: {label: "battery ageing", real_percent_per_hour: 0.0005}
+
+# SIS-01, the site's safety instrumented system: a Mars Industrial Controls
+# MIC-SIS-2000 safety controller in the plant room, independent of PLC-01 and
+# engineered over S7comm (protocols.s7). It shares the one plant model, so
+# what a client does over S7 shows on the station and to every other client.
+# Two safety instrumented functions:
+#   SIF-1  UPS battery over-temperature: TT-301A, B and C on UPS-101's
+#          battery, voted 2oo3, trip UPS-101's charger off (XY-301A) and open
+#          the battery isolator BI-101 (its coil XY-301B). Both de-energise to
+#          trip, so a CPU STOP trips them too (fail-safe).
+#   SIF-2  plant room fire: heat detector TT-401 and smoke detector AT-401,
+#          voted 1oo2, open CB-101 (XY-401A), sound XA-401 and, after the
+#          pre-discharge delay, release the clean-agent suppression SUP-401
+#          once (XY-401B). These energise to trip, as fire outputs do, so a
+#          CPU in STOP cannot act on them: SIF-2 is lost while SIS-01 is
+#          stopped.
+# A trip latches until it is reset, and a reset is refused while its cause
+# remains. The settings are the parameter block DB100, taking effect at the
+# next scan. The key works as a Triconex key does: in RUN every S7 write,
+# download, STOP and restart is refused; in REMOTE a client may write DB2 (the
+# resets and bypasses) and DB100 (the settings and forces) and nothing else,
+# so the download, STOP and the restarts are refused; in PROGRAM everything is
+# allowed. The CPU's own RUN/STOP switch works in any key position. The key is
+# turned only at the cabinet (the station's cabinet front, which has no
+# login), never over S7, and ships in REMOTE: the classic misconfiguration, so
+# the settings and the bypasses are open out of the box, and the download and
+# STOP are one turn of the key away. SIS-01 tells PLC-01 its state through
+# five status relays (Q0.5 to Q1.1), as a BPCS normally sees a safety system,
+# and PLC-01 and BMS-01 SUP-401's pre-discharge and release through two more
+# (Q1.6, Q1.7), as a release panel does. SIF-2's power shutdown relay
+# XY-401A also closes UPS-101's emergency power off input (UPS-101.EPO). No
+# SITE state reaches SIS-01's logic: it hears the plant only through its own
+# transmitters.
+# The physics it protects against (the battery's heating, runaway and vent,
+# the plant room's smoke) are plant physics, above; this section is the
+# controller. Without this section the facility runs with no SIS-01: no port
+# 102, no historian, nothing of SIS-01 on the station.
+sis:
+  device: "SIS-01"
+  vendor: "Mars Industrial Controls"
+  product: "MIC-SIS-2000"
+  # What SZL 0x0011 and 0x001C report (fictional). The order number is 20
+  # characters at most; the system name, module name and serial number 24;
+  # the copyright 26; the plant id, module type and location 32. The
+  # manufacturer id goes in SZL 0x001C record 9 (a fictional one: not
+  # Siemens' 0x002A).
+  order_number: "MIC 2315-7FS02-0AB0"
+  hardware_version: 4
+  firmware: [3, 3, 4]
+  system_name: "SIS-01"
+  module_name: "SIS-01 MIC-SIS-2000"
+  module_type: "CPU 2315F-2 SIS"
+  plant_id: "MARS-OLY-01 PLANT ROOM"
+  copyright: "Original MIC Equipment"
+  serial_number: "S M-2SF7Q4190731"
+  memory_card_serial: "MMC 7F3A0C21"
+  location: "Plant room, cabinet SIS-01"
+  manufacturer_id: 0x0B2E
+  # The program's blocks, as block info and upload report them: author,
+  # family and the date the site was commissioned (their timestamps).
+  block_author: "MIC"
+  block_family: "SIS2000"
+  program_date: "2026-03-14 09:12:00"
+  # The cabinet's front panel (the key, the CPU's RUN/STOP switch, and for
+  # each function a lit RESET pushbutton and lit BYPASS and NORMAL
+  # pushbuttons) is wired to the facility process through this Unix socket,
+  # readable by root only and never on the network. The station's cabinet
+  # front is its one user.
+  panel_socket: "/var/run/sis-01-panel.sock"
+  # What ships: the key in REMOTE, and the safety settings that DB100 holds at
+  # start and after a cold restart (the points below take their defaults from
+  # here). Their signature is the approved one.
+  defaults:
+    key: &sis_key 2                       # SIS-01.KEY: 0 RUN, 1 PROGRAM, 2 REMOTE
+    sif1_trip_point: &sif1_trip_point 45.0    # TAHH-301.SP, degC
+    sif1_votes: &sif1_votes 2                 # SIF-1.VOTE, 2oo3
+    sif1_delay: &sif1_delay 5                 # SIF-1.DLY, s
+    sif1_deviation_limit: &sif1_deviation_limit 3.0   # TDA-301.SP, degC
+    sif2_heat_trip: &sif2_heat_trip 57.0      # TAHH-401.SP, degC
+    sif2_smoke_trip: &sif2_smoke_trip 8.0     # AAHH-401.SP, %/m
+    sif2_votes: &sif2_votes 1                 # SIF-2.VOTE, 1oo2
+    sif2_delay: &sif2_delay 3                 # SIF-2.DLY, s
+    suppression_delay: &suppression_delay 30  # SUP-401.DLY, s
+    bypass_limit: &bypass_limit 1800          # SIS-01.BYPL, s (0 or less: no limit)
+    sif2_smoke_alert: &sif2_smoke_alert 2.0   # AAH-401.SP, %/m (alarm only, outside the signature)
+  logic:
+    # SIS-01 scans once per plant tick (timing.tick_seconds). After a warm or
+    # cold restart it stays in STARTUP this long, outputs de-energised, then
+    # RUN.
+    startup_seconds: 3
+    # A SIF-1 reset is refused while its vote is still met at the trip point
+    # less this band (degC). SIF-2's while its vote is met at its trip points.
+    sif1_reset_band: 2.0
+    # A channel that votes to trip clears only once its value is this far
+    # below its trip point (degC for TAHH-301A to C and TAHH-401, %/m for
+    # AAHH-401), so a transmitter's noise at the trip point does not toggle
+    # the channel, the vote and the trip delay. On clearing only: a channel
+    # still votes the moment its value reaches the trip point, so no trip is
+    # later. Part of the controller's logic, like the reset band, not of
+    # DB100: the approved signature does not change.
+    channel_hysteresis: {sis_tahh301a: 0.5, sis_tahh301b: 0.5, sis_tahh301c: 0.5,
+                         sis_tahh401: 0.5, sis_aahh401: 0.2}
+    # A channel more than TDA-301.SP from the median of the three for this
+    # long raises its deviation flag (TDA-301A to C).
+    deviation_delay_seconds: 30
+    # The suppression release solenoid is energised for this long.
+    release_pulse_seconds: 2
+    # Entries kept in the diagnostic buffer (SZL 0x00A0), newest first.
+    diagnostic_entries: 64
+    # SIS-01.CRC is the CRC-32 of DB100's first signature_length bytes:
+    # every safety setting, not the channel forces and not the smoke alert
+    # level (AAH-401.SP, an alarm-only limit).
+    signature_length: 28
+  sensors:
+    # Each SIF-1 transmitter reads the battery's temperature plus its own
+    # calibration offset (degC, A to C) with noise; the spread stays well
+    # inside TDA-301.SP.
+    tt301_offsets: [0.3, -0.2, 0.1]
+    tt301_noise: 0.05
+    heat_noise: 0.05
+    smoke_noise: 0.02
+  # The CPU's LEDs as the cabinet front draws them, top to bottom, the SZL
+  # LED id under which SZL 0x0074 and 0x0174 report each, and what it shows
+  # (role): fault, the group fault (a BAD channel or a deviation); bus, the
+  # fault LED of the CPU's bus interface (dark: no bus fault is simulated);
+  # supply, DC5V, which has no SZL id (the station lights it while SIS-01
+  # answers); force; run; stop. The CPU keeps its program on the memory card,
+  # so it has no backup battery and no battery LED.
+  leds:
+    - {name: "SF", id: 1, colour: red, role: fault}
+    - {name: "BF1", id: 11, colour: red, role: bus}
+    - {name: "DC5V", id: null, colour: green, role: supply}
+    - {name: "FRCE", id: 6, colour: yellow, role: force}
+    - {name: "RUN", id: 4, colour: green, role: run}
+    - {name: "STOP", id: 5, colour: yellow, role: stop}
+  # The functions: their points, and their cause and effect. A channel votes
+  # to trip at or above its trip point, or when its signal is outside the
+  # transmitter's range (display) or not a number. effects are SIS-01's
+  # outputs to the final elements; delay names the setting that holds an
+  # effect back after the trip, once that it acts once per charge. tripped,
+  # and SIF-2's demand (the fire alarm), are status relays to PLC-01.
+  # bypass_lamp and normal_lamp are the outputs that light the function's
+  # BYPASS and NORMAL lamps on the cabinet door; its TRIPPED and RESET lamps
+  # are wired from contacts of its trip relay (tripped). pre_alarms are
+  # alerts short of the trip, alarm only: flag is set every RUN scan while
+  # sensor's channel value is at or above limit (a DB100 setting outside the
+  # signature), with no vote, no delay and no latch. predischarge_relay and
+  # released_relay are the release panel's status relays to PLC-01 and
+  # BMS-01: energised while SUP-401 is in pre-discharge (through the release
+  # pulse) and once it has discharged (until it is recharged).
+  functions:
+    - id: "SIF-1"
+      name: "UPS battery over-temperature"
+      sensors: [sis_tt301a, sis_tt301b, sis_tt301c]
+      channels: [sis_tahh301a, sis_tahh301b, sis_tahh301c]
+      trip_points: [sif1_trip_point, sif1_trip_point, sif1_trip_point]
+      forces: [tt301a_force, tt301b_force, tt301c_force]
+      force_values: [tt301a_force_value, tt301b_force_value, tt301c_force_value]
+      deviation: [sis_tda301a, sis_tda301b, sis_tda301c]
+      deviation_limit: sif1_deviation_limit
+      votes: sif1_votes
+      delay: sif1_delay
+      demand: sif1_demand
+      tripped: sif1_tripped
+      bypass: sif1_bypass
+      bypass_left: sif1_bypass_left
+      bypass_lamp: sif1_bypass_lamp
+      normal_lamp: sif1_normal_lamp
+      reset: sif1_reset
+      first_out: sif1_first_out
+      effects:
+        - {point: sif1_charger_relay}
+        - {point: sif1_isolator_relay}
+      # de-energise to trip: STOP trips it, and a restart starts it tripped
+      trip_on_stop: true
+      trip_on_restart: true
+    - id: "SIF-2"
+      name: "Plant room fire"
+      sensors: [sis_tt401, sis_at401]
+      channels: [sis_tahh401, sis_aahh401]
+      trip_points: [sif2_heat_trip, sif2_smoke_trip]
+      forces: [tt401_force, at401_force]
+      force_values: [tt401_force_value, at401_force_value]
+      votes: sif2_votes
+      delay: sif2_delay
+      demand: sif2_demand
+      tripped: sif2_tripped
+      bypass: sif2_bypass
+      bypass_left: sif2_bypass_left
+      bypass_lamp: sif2_bypass_lamp
+      normal_lamp: sif2_normal_lamp
+      reset: sif2_reset
+      first_out: sif2_first_out
+      pre_alarms:
+        - {sensor: sis_at401, flag: sis_aah401, limit: sif2_smoke_alert}
+      predischarge_relay: sup_predischarge_relay
+      released_relay: sup_released_relay
+      # XY-401A is the power shutdown relay: it trips CB-101's shunt coil and
+      # closes UPS-101's emergency power off input (UPS-101.EPO), so the
+      # protected equipment loses its power, the UPS output included.
+      effects:
+        - {point: sif2_cb_trip}
+        - {point: sif2_sounder}
+        - {point: sif2_release, delay: suppression_delay, once: true}
+      # energise to trip: STOP cannot act on it, and a restart starts it clear
+      trip_on_stop: false
+      trip_on_restart: false
+  # The program's blocks. The settings are DB100, the one block a client may
+  # download; OB1 is a placeholder (the logic is the controller's firmware).
+  blocks:
+    - {type: DB, number: 1, name: "SIS_STAT", length: 42}
+    - {type: DB, number: 2, name: "SIS_CMD", length: 4}
+    - {type: DB, number: 100, name: "SAFE_PAR", length: 54, download: true}
+    - {type: OB, number: 1, name: "CYCLE", length: 2}
+  # The other memory areas, in bytes (timers and counters: how many). The
+  # program uses none of M, T or C.
+  areas: {I: 128, Q: 128, M: 256, T: 64, C: 64}
+  # The diagnostic buffer's entries: event id and text. The id's high nibble
+  # is the event class (4 the CPU's mode changes, A the program's own
+  # messages) and the next nibble its flags, as on an S7 CPU: 3 an event
+  # entering its state, 2 one leaving it or happening once, both entered in
+  # the buffer. 0x4301's info1 is the restart: 1 warm, 3 cold. A channel's
+  # info1 is its place in the function (1 to 3, or 1 heat and 2 smoke) and
+  # info2 the function (1, 2); the key's info1 its new position; a setting's
+  # info2 its DB100 offset; a download's info2 the new signature.
+  diagnostic_events:
+    0x4301: "Mode transition from STOP to STARTUP"
+    0x4302: "Mode transition from STARTUP to RUN"
+    0x4303: "STOP caused by the mode switch"
+    0x4304: "STOP caused by a request over S7comm"
+    0xA301: "SIF-1 trip"
+    0xA201: "SIF-1 reset"
+    0xA202: "SIF-1 reset refused: cause present"
+    0xA303: "SIF-1 bypass set"
+    0xA203: "SIF-1 bypass removed"
+    0xA204: "SIF-1 bypass expired"
+    0xA305: "SIF-1 demand while bypassed"
+    0xA306: "SIF-1 trip inhibited by bypass"
+    0xA311: "SIF-2 trip"
+    0xA211: "SIF-2 reset"
+    0xA212: "SIF-2 reset refused: cause present"
+    0xA313: "SIF-2 bypass set"
+    0xA213: "SIF-2 bypass removed"
+    0xA214: "SIF-2 bypass expired"
+    0xA315: "SIF-2 demand while bypassed"
+    0xA316: "SIF-2 trip inhibited by bypass"
+    0xA321: "SUP-401 pre-discharge started"
+    0xA322: "SUP-401 released"
+    0xA221: "SUP-401 pre-discharge stopped"
+    0xA331: "Channel deviates from the median"
+    0xA231: "Channel deviation cleared"
+    0xA332: "Channel signal out of range"
+    0xA232: "Channel signal back in range"
+    0xA333: "Channel force set"
+    0xA233: "Channel force removed"
+    0xA241: "Key switch turned"
+    0xA242: "Safety setting written"
+    0xA243: "Parameter block DB100 downloaded"
+    0xA244: "Parameter block download refused"
+    0xA251: "Proof test passed"
+    0xA252: "Proof test failed: no demand, or no trip within the approved delay"
+    0xA253: "Proof test aborted: bypass too short or ended, or CPU stopped"
+    0xA254: "Proof test not made: function tripped or in demand"
+  # The technician proof-tests both functions on every service visit
+  # (every_visits; 0 never), in maintenance mode: the key to PROGRAM, each
+  # function bypassed in turn (never one tripped or in demand: a fire is not
+  # a test, so such a function is recorded not tested and left alone), a test signal margin above its approved trip
+  # point (the one in defaults, not what DB100 holds now) injected at its
+  # transmitters for hold_seconds (below logic.deviation_delay_seconds), then
+  # everything back as it was found, the key included, with step_seconds
+  # between steps. A function passes when the signal gives a demand at once
+  # and SIS-01 reports the trip it held back within the function's approved
+  # delay; it is not injected unless it reads bypassed with at least
+  # hold_seconds plus step_seconds left (or no limit), and the injection
+  # comes off the moment its bypass ends. The result goes to the diagnostic
+  # buffer: a tampered function fails. Benign look-alikes of a key change,
+  # bypasses, channel trips and a demand while bypassed.
+  proof_test:
+    every_visits: 1
+    margin: 5.0
+    hold_seconds: 10
+    step_seconds: 3
+
+# tag: the instrument tag the plant monitoring station shows (ISA-5.1 style)
+# states: optional display names, indexed by value (for a bool: [0, 1])
+# kind: sensor (read-only value that drifts), state (read-only status),
+#       command (read/write coil), setpoint (read/write register)
+# type: bool | int | float
+# modbus.table: coil | discrete_input | holding_register | input_register
+# modbus.scale: multiply by this before storing as an integer register
+# bacnet.type: analog-value | binary-value
+# s7: where SIS-01 holds the point (S7comm): area DB | I | Q | M, db (for a
+#     DB), offset (byte), bit (0-7, BOOL only), type BOOL | BYTE | INT | WORD |
+#     DINT | DWORD | REAL (big-endian, INT, WORD, DWORD and REAL at even
+#     offsets). raw: also as an analog input word (INT counts, 0 to 27648 over
+#     the point's display range, as an S7 analog module reports 4-20 mA). A
+#     point SIS-01 lets a client change (DB2, DB100) has no modbus, bacnet or
+#     mqtt block: only SIS-01 changes it. A read-only SIS-01 point may also
+#     appear on PLC-01 (a hardwired status the BPCS sees), BMS-01 or the bus.
+# display: optional [low, high] the station scales a trend axis or bar to
+# alarm_zone: how the alarm panel treats a contact; the zone is open while the
+#       point is not at its default. entry: the entry route, which starts the
+#       entry delay (it runs to its end unless the alarm is disarmed or
+#       maintenance mode is entered). follower: an interior zone, delayed
+#       while the entry delay runs and instant otherwise. 24_hour: instant,
+#       armed or not. Maintenance mode suppresses every zone.
+points:
+  # --- sensors -------------------------------------------------------------
+  - name: enclosure_temp
+    label: "ATM enclosure temperature"
+    tag: "TT-101"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 22.0
+    display: [0, 50]
+    modbus: {table: input_register, address: 0, scale: 10}
+    bacnet: {type: analog-value, instance: 0}
+    mqtt: {topic: "env/temperature"}
+  - name: humidity
+    label: "Enclosure relative humidity"
+    tag: "MT-101"
+    kind: sensor
+    type: float
+    unit: "%"
+    default: 45.0
+    display: [0, 100]
+    modbus: {table: input_register, address: 1, scale: 1}
+    bacnet: {type: analog-value, instance: 2, units: 29}  # percent-relative-humidity
+    mqtt: {topic: "env/humidity"}
+  - name: ups_battery
+    label: "UPS battery charge"
+    tag: "UPS-101.SOC"
+    kind: sensor
+    type: float
+    unit: "%"
+    default: 100.0
+    display: [0, 100]
+    modbus: {table: input_register, address: 2, scale: 1}
+    bacnet: {type: analog-value, instance: 3}
+    mqtt: {topic: "power/ups_battery"}
+  - name: mains_voltage
+    label: "Mains voltage"
+    tag: "ET-101"
+    kind: sensor
+    type: float
+    unit: "V"
+    default: 230.0
+    display: [0, 300]
+    modbus: {table: input_register, address: 3, scale: 10}
+    mqtt: {topic: "power/mains_voltage"}
+  - name: power_draw
+    label: "Enclosure power draw"
+    tag: "JT-101"
+    kind: sensor
+    type: float
+    unit: "W"
+    default: 410.0
+    display: [0, 800]
+    modbus: {table: input_register, address: 4, scale: 1}
+    mqtt: {topic: "power/draw"}
+  - name: cassette_level
+    label: "Dispenser cassette level"
+    tag: "CDM-101.LVL"
+    kind: sensor
+    type: float
+    unit: "%"
+    default: 100.0
+    display: [0, 100]
+    modbus: {table: input_register, address: 9, scale: 10}
+    mqtt: {topic: "cdm/cassette_level"}
+  - name: fan_speed
+    label: "Cooling fan speed"
+    tag: "FAN-101.SPD"
+    kind: sensor
+    type: int
+    unit: "%"
+    default: 60
+    display: [0, 100]
+    modbus: {table: input_register, address: 10, scale: 1}
+    mqtt: {topic: "env/fan_speed"}
+  # What the UPS's own runtime estimate reports: the minutes the battery would
+  # carry the present load down to the cut-off, at the present charge, its
+  # state of health and its own temperature. With no battery (BI-101 open, or
+  # UPS-101.BFLT FAILED) or none left above the cut-off it reports 0,
+  # whatever the load; with the output off (no load) and a battery above the
+  # cut-off, display's high end.
+  - name: ups_runtime
+    label: "UPS runtime estimate to the cut-off at the present load"
+    tag: "UPS-101.RT"
+    kind: sensor
+    type: int
+    unit: "min"
+    default: 50
+    display: [0, 120]
+    modbus: {table: input_register, address: 11, scale: 1}
+    mqtt: {topic: "power/ups_runtime"}
+  # UPS-101's own battery temperature sensor, as its network card reports it
+  # to PLC-01 (the BPCS's view). SIS-01 has three of its own on the same
+  # blocks (TT-301A to C), independent of this one.
+  - name: ups_battery_temp
+    label: "UPS battery temperature (UPS-101's own sensor)"
+    tag: "UPS-101.TB"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 22.3
+    display: [0, 100]
+    modbus: {table: input_register, address: 12, scale: 10}
+    bacnet: {type: analog-value, instance: 4, units: 62}  # degrees-Celsius
+    mqtt: {topic: "power/ups_battery_temp"}
+  # UPS-101's battery current as its network card reports it (A): positive
+  # while the charger charges the battery, negative while it discharges into
+  # the load. Carried at 0.01 A, signed (two's complement), so the float
+  # current of a full battery on FLOAT reads (about 0.02 A).
+  - name: ups_battery_current
+    label: "UPS battery current (+ charging, - discharging)"
+    tag: "UPS-101.IB"
+    kind: sensor
+    type: float
+    unit: "A"
+    default: 0.02
+    display: [-20, 20]
+    modbus: {table: input_register, address: 18, scale: 100, signed: true}
+    mqtt: {topic: "power/ups_battery_current"}
+  # UPS-101's battery state of health as its network card reports it: the
+  # share of a new string's capacity left (%). It falls with time at
+  # temperature above 25 degC, at a lab-accelerated rate
+  # (physics.battery_ageing_lab_percent_per_hour), and only a new battery
+  # brings it back.
+  - name: ups_battery_health
+    label: "UPS battery state of health (lab-accelerated ageing)"
+    tag: "UPS-101.SOH"
+    kind: sensor
+    type: float
+    unit: "%"
+    default: 100.0
+    display: [0, 100]
+    modbus: {table: input_register, address: 24, scale: 1}
+    mqtt: {topic: "power/ups_battery_health"}
+  # The alarm panel's delay timer, as the panel reports it with AL-100: the
+  # seconds left of the exit delay while AL-100 reads EXIT DELAY, of the
+  # entry delay while it reads ENTRY DELAY, and 0 otherwise. On the bus it
+  # has a deadband of its own, 0: published on every whole second it counts,
+  # and 0 as the delay ends, not in 1% steps of its 600 s range.
+  - name: alarm_delay_left
+    label: "Alarm exit or entry delay time left"
+    tag: "AS-100.XT"
+    kind: sensor
+    type: int
+    unit: "s"
+    default: 0
+    display: [0, 600]
+    modbus: {table: input_register, address: 22, scale: 1}
+    mqtt: {topic: "security/exit_time_left", deadband: 0}
+
+  # --- state (read-only) ---------------------------------------------------
+  # AL-100 reads EXIT DELAY from arming until the exit delay ends (the entry
+  # route and the interior zones are not watched meanwhile), ENTRY DELAY
+  # while the entry route's delay runs, and INTRUSION once the alarm has
+  # latched. AS-100.XT counts down the delay that is running.
+  - name: alarm_state
+    label: "Alarm state (0 normal, 1 entry delay, 2 intrusion, 3 exit delay)"
+    tag: "AL-100"
+    states: ["NORMAL", "ENTRY DELAY", "INTRUSION", "EXIT DELAY"]
+    kind: state
+    type: int
+    default: 0
+    modbus: {table: input_register, address: 5, scale: 1}
+    mqtt: {topic: "security/alarm_state"}
+  - name: door_closed
+    label: "Enclosure door contact (1 = closed)"
+    tag: "ZS-101"
+    states: ["OPEN", "CLOSED"]
+    kind: state
+    type: bool
+    default: 1
+    alarm_zone: follower
+    modbus: {table: discrete_input, address: 0}
+    bacnet: {type: binary-value, instance: 3}
+    mqtt: {topic: "access/enclosure_door_closed"}
+  - name: service_door_closed
+    label: "Service door contact (1 = closed)"
+    tag: "ZS-102"
+    states: ["OPEN", "CLOSED"]
+    kind: state
+    type: bool
+    default: 1
+    alarm_zone: entry
+    modbus: {table: discrete_input, address: 1}
+    bacnet: {type: binary-value, instance: 4}
+    mqtt: {topic: "access/service_door_closed"}
+  - name: tamper
+    label: "Enclosure tamper switch"
+    tag: "XS-101"
+    states: ["NORMAL", "TAMPER"]
+    kind: state
+    type: bool
+    default: 0
+    alarm_zone: "24_hour"
+    modbus: {table: discrete_input, address: 2}
+    bacnet: {type: binary-value, instance: 5}
+    mqtt: {topic: "security/tamper"}
+  - name: motion
+    label: "Plant room motion sensor"
+    tag: "MD-101"
+    states: ["CLEAR", "MOTION"]
+    kind: state
+    type: bool
+    default: 0
+    alarm_zone: follower
+    modbus: {table: discrete_input, address: 3}
+    bacnet: {type: binary-value, instance: 6}
+    mqtt: {topic: "security/motion"}
+  - name: mains_ok
+    label: "Mains supply present"
+    tag: "EA-101"
+    states: ["FAIL", "OK"]
+    kind: state
+    type: bool
+    default: 1
+    modbus: {table: discrete_input, address: 4}
+    bacnet: {type: binary-value, instance: 7}
+    mqtt: {topic: "power/mains_ok"}
+  - name: ups_on_battery
+    label: "UPS running on battery"
+    tag: "UPS-101.BATT"
+    states: ["MAINS", "BATTERY"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 5}
+    bacnet: {type: binary-value, instance: 14}
+    mqtt: {topic: "power/ups_on_battery"}
+  # The UPS's output: ON while the mains or the battery supplies ATM-001's
+  # enclosure; OFF once the battery is down to the cut-off with the mains
+  # still out, while UPS-101.ENA is OFF and while UPS-101.EPO is ACTIVE. With
+  # it OFF, UPS-101.BATT reads 0 too: the UPS has shut down.
+  - name: load_powered
+    label: "UPS output (critical load supplied)"
+    tag: "UPS-101.OUT"
+    states: ["OFF", "ON"]
+    kind: state
+    type: bool
+    default: 1
+    modbus: {table: discrete_input, address: 7}
+    bacnet: {type: binary-value, instance: 15}
+    mqtt: {topic: "power/load_powered"}
+  # UPS-101's remote emergency power off input, closed by SIS-01's SIF-2
+  # power shutdown relay XY-401A (the plant room's clean-agent release shuts
+  # the protected equipment's power, the UPS output included). ACTIVE, the
+  # output is off whatever the mains, the battery and UPS-101.ENA; the input
+  # does not latch, so the output returns when XY-401A drops.
+  - name: ups_epo
+    label: "UPS-101 emergency power off input"
+    tag: "UPS-101.EPO"
+    states: ["NORMAL", "ACTIVE"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 19}
+    mqtt: {topic: "power/ups_epo"}
+  # ATM-001's PC has shut itself down for heat (physics.atm_shutdown_temp)
+  # and stays down until the enclosure has cooled to atm_restart_temp and it
+  # has booted again.
+  - name: atm_thermal_shutdown
+    label: "ATM-001 thermal shutdown"
+    tag: "ATM-001.TSD"
+    states: ["NORMAL", "SHUTDOWN"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 8}
+    mqtt: {topic: "atm/thermal_shutdown"}
+  - name: atm_mode
+    label: "ATM-001 operating mode, as its PC reports it"
+    tag: "ATM-001.MODE"
+    # NOT REPORTING until the ATM's PC first publishes atm/status, and
+    # whenever ATM-001.PC is not UP (no power, a thermal shutdown, a boot):
+    # a report then is not believed, and once the PC is UP the mode stays
+    # NOT REPORTING until the PC reports again.
+    states: ["IN SERVICE", "CUSTOMER SESSION", "SUPERVISOR", "NOT REPORTING"]
+    kind: state
+    type: int
+    default: 3
+    modbus: {table: input_register, address: 6, scale: 1}
+    mqtt: {topic: "atm/mode"}
+  # ATM-001's PC as the plant has it: OFF (the UPS output is off, or it has
+  # shut down for heat), BOOTING (for timing.atm_boot_seconds once its power
+  # is back, or once the enclosure has cooled after a thermal shutdown) or
+  # UP. The SpaceATM terminal is that PC: it reads this topic and shows a
+  # dark screen while OFF and its boot screen while BOOTING.
+  - name: atm_pc_state
+    label: "ATM-001 PC power state"
+    tag: "ATM-001.PC"
+    states: ["OFF", "BOOTING", "UP"]
+    kind: state
+    type: int
+    default: 2
+    modbus: {table: input_register, address: 13, scale: 1}
+    mqtt: {topic: "atm/pc_state"}
+  # CDM-101's state as PLC-01 reports it: NO POWER while UPS-101's output is
+  # off (an unpowered dispenser reports nothing, so PLC-01 says why), and the
+  # dispenser's own state again, where it stopped, when the power returns.
+  - name: cdm_state
+    label: "Cash dispenser state"
+    tag: "CDM-101"
+    states: ["IDLE", "DISPENSING", "PRESENTED", "PURGING", "EMPTY", "NO POWER"]
+    kind: state
+    type: int
+    default: 0
+    modbus: {table: input_register, address: 7, scale: 1}
+    mqtt: {topic: "cdm/state"}
+  - name: notes_presented
+    label: "Notes presented since replenishment"
+    tag: "CDM-101.CNT"
+    kind: state
+    type: int
+    unit: "notes"
+    default: 0
+    modbus: {table: input_register, address: 8, scale: 1}
+    mqtt: {topic: "cdm/notes_presented"}
+  - name: temp_alarm
+    label: "Over-temperature alarm"
+    tag: "TAH-101"
+    states: ["NORMAL", "HIGH"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 6}
+    bacnet: {type: binary-value, instance: 9}
+    mqtt: {topic: "env/temp_alarm"}
+  # UPS-101's charger: ON while the mains is present, SIS-01 permits it
+  # (XY-301A), the battery isolator is closed and the battery has not failed.
+  - name: ups_charger
+    label: "UPS battery charger running"
+    tag: "UPS-101.CHGR"
+    states: ["OFF", "ON"]
+    kind: state
+    type: bool
+    default: 1
+    modbus: {table: discrete_input, address: 9}
+    mqtt: {topic: "power/ups_charger"}
+  # The battery isolator between UPS-101 and its battery: a contactor whose
+  # coil is SIS-01's output XY-301B (de-energise to open); its auxiliary
+  # contact tells PLC-01 where it is. OPEN, the UPS runs on the mains only and
+  # drops the load the moment the mains goes.
+  - name: battery_isolator
+    label: "UPS-101 battery isolator"
+    tag: "BI-101"
+    states: ["OPEN", "CLOSED"]
+    kind: state
+    type: bool
+    default: 1
+    modbus: {table: discrete_input, address: 10}
+    bacnet: {type: binary-value, instance: 17}
+    mqtt: {topic: "power/battery_isolator"}
+  # The battery has vented in a thermal runaway: UPS-101 reports a battery
+  # fault and cannot run on it until a technician replaces it.
+  - name: ups_battery_fault
+    label: "UPS battery failed"
+    tag: "UPS-101.BFLT"
+    states: ["NORMAL", "FAILED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 11}
+    bacnet: {type: binary-value, instance: 16}
+    mqtt: {topic: "power/ups_battery_fault"}
+  # The result of UPS-101's last self-test, as its network card reports it:
+  # NONE until the first, PASSED (it ran UPS-101.TDUR), FAILED (it ended
+  # early at the cut-off: the battery could not carry the load), ABORTED (an
+  # outage, CB-101, UPS-101.ENA OFF, the emergency power off, the battery
+  # becoming unavailable, or a write of 0 ended it), REFUSED (a test asked
+  # for while the UPS was on battery, its output off, without a battery or
+  # with the charge at or below UPS-101.LBCO). The result stays until the
+  # next test ends or is refused: a refusal that repeats the last result
+  # changes nothing.
+  - name: ups_test_result
+    label: "UPS self-test result"
+    tag: "UPS-101.TRES"
+    states: ["NONE", "PASSED", "FAILED", "ABORTED", "REFUSED"]
+    kind: state
+    type: int
+    default: 0
+    modbus: {table: input_register, address: 14, scale: 1}
+    mqtt: {topic: "power/ups_test_result"}
+  # Why UPS-101 refused its last self-test, as its network card reports it:
+  # ON BATTERY (the mains is out, the UPS already on battery), OUTPUT OFF, NO
+  # BATTERY (BI-101 open or the battery failed) or AT CUT-OFF (the charge at
+  # or below UPS-101.LBCO); NONE again once a test starts.
+  - name: ups_test_refusal
+    label: "UPS self-test refusal reason"
+    tag: "UPS-101.TRSN"
+    states: ["NONE", "ON BATTERY", "OUTPUT OFF", "NO BATTERY", "AT CUT-OFF"]
+    kind: state
+    type: int
+    default: 0
+    modbus: {table: input_register, address: 21, scale: 1}
+    mqtt: {topic: "power/ups_test_refusal"}
+  # UPS-101's charger stage as its network card reports it: OFF (the charger
+  # is not running), BULK (charging, no overcharge yet: on BOOST below
+  # physics.battery_gassing_soc the battery heats no more than on FLOAT),
+  # ABSORPTION (charging, the overcharge flowing), FLOAT or BOOST (full, held
+  # at that mode's voltage; BOOST overcharges), DISCHARGING (the battery
+  # carries the load, a self-test included), CURRENT LIMIT (the charger
+  # driving a thermal runaway).
+  - name: ups_charge_stage
+    label: "UPS battery charge stage"
+    tag: "UPS-101.CHST"
+    states: ["OFF", "BULK", "ABSORPTION", "FLOAT", "BOOST", "DISCHARGING", "CURRENT LIMIT"]
+    kind: state
+    type: int
+    default: 3
+    modbus: {table: input_register, address: 19, scale: 1}
+    mqtt: {topic: "power/ups_charge_stage"}
+  # CB-101 is trip-free: a close command while SIS-01's shunt trip coil
+  # XY-401A is energised is accepted over Modbus and does nothing. PLC-01's
+  # discrepancy check raises FAILED TO CLOSE when a close command is not
+  # followed by the breaker's auxiliary contact (coil 6) within
+  # timing.breaker_close_feedback_seconds, latched until the next good close
+  # or an open command. The breaker's bell alarm contact reads TRIPPED once
+  # the shunt coil has opened it, until it is next closed: it tells a trip
+  # from an open command.
+  - name: mains_breaker_failed
+    label: "Incoming supply breaker failed to close"
+    tag: "CB-101.FTC"
+    states: ["NORMAL", "FAILED TO CLOSE"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 20}
+    mqtt: {topic: "power/mains_breaker_failed"}
+  - name: mains_breaker_tripped
+    label: "Incoming supply breaker tripped (bell alarm)"
+    tag: "CB-101.TRP"
+    states: ["NORMAL", "TRIPPED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 21}
+    mqtt: {topic: "power/mains_breaker_tripped"}
+  # SIS-01's summary to PLC-01: five status relays on SIS-01's output module,
+  # wired to PLC-01's inputs, as a BPCS normally sees a safety system.
+  # Healthy is held energised while SIS-01 runs without a fault; the other
+  # four are energised while their condition holds: each function tripped,
+  # any bypass, and the fire detected (which BMS-01 gets too). In STOP and
+  # STARTUP every output is de-energised, so PLC-01 reads FAULT and the other
+  # four NORMAL: it can trust them only while SIS-01.HLTH is HEALTHY.
+  - name: sis_healthy
+    label: "SIS-01 healthy (relay to PLC-01)"
+    tag: "SIS-01.HLTH"
+    states: ["FAULT", "HEALTHY"]
+    kind: state
+    type: bool
+    default: 1
+    modbus: {table: discrete_input, address: 12}
+    mqtt: {topic: "sis/healthy"}
+    s7: {area: Q, offset: 0, bit: 5, type: BOOL}
+  - name: sif1_tripped
+    label: "SIF-1 trip relay (battery over-temperature function)"
+    tag: "SIF-1.TRIP"
+    states: ["NORMAL", "TRIPPED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 13}
+    mqtt: {topic: "sis/sif1/tripped"}
+    s7: {area: Q, offset: 0, bit: 6, type: BOOL}
+  - name: sif2_tripped
+    label: "SIF-2 trip relay (plant room fire function)"
+    tag: "SIF-2.TRIP"
+    states: ["NORMAL", "TRIPPED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 14}
+    mqtt: {topic: "sis/sif2/tripped"}
+    s7: {area: Q, offset: 0, bit: 7, type: BOOL}
+  # Also on BMS-01 (binary-value 13), as SIS-01's bypass status: either
+  # function bypassed, not the fire function alone, so a fire alarm on
+  # binary-value 10 with it set is a real fire as often as the technician's
+  # proof test smoke (with only SIF-1 bypassed SIF-2 still trips).
+  - name: sis_bypassed
+    label: "SIS-01 function bypassed (either)"
+    tag: "SIS-01.BYP"
+    states: ["NONE", "BYPASSED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 15}
+    bacnet: {type: binary-value, instance: 13}
+    mqtt: {topic: "sis/bypass"}
+    s7: {area: Q, offset: 1, bit: 0, type: BOOL}
+  # SIF-2's demand: its detectors' vote is met (a fire detected), whether or
+  # not the function is bypassed. The fire alarm BMS-01 shows.
+  - name: sif2_demand
+    label: "Plant room fire detected (SIF-2 demand)"
+    tag: "SIF-2.DMD"
+    states: ["NORMAL", "FIRE"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 16}
+    bacnet: {type: binary-value, instance: 10}
+    mqtt: {topic: "sis/sif2/fire"}
+    s7: {area: Q, offset: 1, bit: 1, type: BOOL}
+  # SUP-401's release panel contacts, on SIS-01's last two output channels
+  # (Q1.6, Q1.7), wired to PLC-01's inputs and BMS-01, as a clean-agent
+  # release panel gives the BMS and the BPCS: pre-discharge (energised while
+  # SUP-401 is in PRE-DISCHARGE, through the release pulse) and released
+  # (energised while it is DISCHARGED, until a technician recharges it).
+  # Driven in RUN only, like every output.
+  - name: sup_predischarge_relay
+    label: "SUP-401 pre-discharge (relay to PLC-01 and BMS-01)"
+    tag: "SUP-401.PRE"
+    states: ["NORMAL", "PRE-DISCHARGE"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 17}
+    bacnet: {type: binary-value, instance: 11}
+    mqtt: {topic: "fire/predischarge"}
+    s7: {area: Q, offset: 1, bit: 6, type: BOOL}
+  - name: sup_released_relay
+    label: "SUP-401 released (relay to PLC-01 and BMS-01)"
+    tag: "SUP-401.REL"
+    states: ["NORMAL", "RELEASED"]
+    kind: state
+    type: bool
+    default: 0
+    modbus: {table: discrete_input, address: 18}
+    bacnet: {type: binary-value, instance: 12}
+    mqtt: {topic: "fire/released"}
+    s7: {area: Q, offset: 1, bit: 7, type: BOOL}
+
+  # --- commands (read/write coils) -----------------------------------------
+  - name: alarm_armed
+    label: "Alarm armed"
+    tag: "AS-100"
+    states: ["DISARMED", "ARMED"]
+    kind: command
+    type: bool
+    default: 1
+    modbus: {table: coil, address: 0}
+    bacnet: {type: binary-value, instance: 0}
+    mqtt: {topic: "security/alarm_armed"}
+  - name: maintenance_mode
+    label: "Maintenance mode (suppresses alarms)"
+    tag: "HS-100"
+    states: ["OFF", "MAINTENANCE"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 1}
+    bacnet: {type: binary-value, instance: 1}
+    mqtt: {topic: "security/maintenance_mode"}
+  - name: strike_release
+    label: "Service door strike release (momentary)"
+    tag: "XY-102"
+    states: ["LOCKED", "RELEASED"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 2}
+    bacnet: {type: binary-value, instance: 8}
+    mqtt: {topic: "access/strike_release"}
+  - name: siren
+    label: "Siren"
+    tag: "XA-100"
+    states: ["OFF", "SOUNDING"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 3}
+    bacnet: {type: binary-value, instance: 2}
+    mqtt: {topic: "security/siren"}
+  - name: camera_record
+    label: "Camera recording enabled"
+    tag: "CAM-01.REC"
+    states: ["OFF", "RECORDING"]
+    kind: command
+    type: bool
+    default: 1
+    modbus: {table: coil, address: 4}
+    mqtt: {topic: "camera/record"}
+  - name: dispenser_inhibit
+    label: "Cash dispenser inhibit"
+    tag: "CDM-101.INH"
+    states: ["ENABLED", "INHIBITED"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 5}
+    mqtt: {topic: "cdm/inhibit"}
+  # Power. The incoming supply breaker feeds UPS-101's input, where EA-101 and
+  # ET-101 measure, so OPEN reads exactly like a grid outage (EA-101 FAIL,
+  # ET-101 0 V, the UPS on battery) until it is closed again; a grid outage
+  # and an open breaker are independent, and the mains is present only with
+  # the grid up and the breaker closed.
+  - name: mains_breaker
+    label: "Incoming supply breaker"
+    tag: "CB-101"
+    states: ["OPEN", "CLOSED"]
+    kind: command
+    type: bool
+    default: 1
+    modbus: {table: coil, address: 6}
+    mqtt: {topic: "power/mains_breaker"}
+  # A UPS battery self-test (momentary, as XY-102): writing 1 transfers the
+  # load to battery for UPS-101.TDUR seconds with the mains still present,
+  # then back to the mains, and the coil returns to 0. Like a real UPS the
+  # test ends early, back on the mains, if the battery falls to the cut-off,
+  # so on its own it never drops the load, but a long one leaves the battery
+  # low for the next outage. Refused (stays 0) while the UPS is already on
+  # battery, its output is off, it has no battery or its charge is at or
+  # below the cut-off. UPS-101.TRES reports how each test ended, and a
+  # refusal.
+  - name: ups_test
+    label: "UPS battery self-test (momentary)"
+    tag: "UPS-101.TEST"
+    states: ["IDLE", "TESTING"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 7}
+    mqtt: {topic: "power/ups_test"}
+  # The UPS's output switch, the network card's "turn output off" command:
+  # OFF drops the critical load at once (UPS-101.OUT OFF: ATM-001's PC, the
+  # dispenser, the fan and CAM-01 lose power) whatever the mains and the
+  # battery are doing; ON restores it.
+  - name: ups_output_enable
+    label: "UPS output enable"
+    tag: "UPS-101.ENA"
+    states: ["OFF", "ON"]
+    kind: command
+    type: bool
+    default: 1
+    modbus: {table: coil, address: 8}
+    mqtt: {topic: "power/ups_output_enable"}
+  # The charger's mode, a setting of UPS-101's network card. BOOST (an
+  # equalising charge) holds the battery at a higher voltage, so a full
+  # battery takes more overcharge current and heats: with a starved fan it
+  # runs away. The charger has no temperature compensation: nothing in UPS-101
+  # backs BOOST off when the battery is hot. Only SIS-01's SIF-1 does, by
+  # switching the charger off.
+  - name: ups_charge_mode
+    label: "UPS battery charge mode"
+    tag: "UPS-101.CHG"
+    states: ["FLOAT", "BOOST"]
+    kind: command
+    type: bool
+    default: 0
+    modbus: {table: coil, address: 9}
+    mqtt: {topic: "power/ups_charge_mode"}
+
+  # --- setpoints (read/write holding registers) ----------------------------
+  - name: temp_setpoint
+    label: "Enclosure temperature setpoint"
+    tag: "TIC-101.SP"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: 22.0
+    minimum: 10.0
+    maximum: 35.0
+    display: [0, 50]
+    modbus: {table: holding_register, address: 0, scale: 10}
+    bacnet: {type: analog-value, instance: 1}
+    mqtt: {topic: "env/temperature_setpoint"}
+  - name: fan_override
+    label: "Cooling fan override (0 = automatic)"
+    tag: "FAN-101.OVR"
+    kind: setpoint
+    type: int
+    unit: "%"
+    default: 0
+    minimum: 0
+    maximum: 100
+    modbus: {table: holding_register, address: 1, scale: 1}
+    mqtt: {topic: "env/fan_override"}
+  - name: alarm_entry_delay
+    label: "Alarm entry delay"
+    tag: "AS-100.DLY"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: 30
+    minimum: 0
+    maximum: 600
+    modbus: {table: holding_register, address: 2, scale: 1}
+    mqtt: {topic: "security/entry_delay"}
+  - name: siren_duration
+    label: "Siren duration"
+    tag: "XA-100.DUR"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: 120
+    minimum: 1
+    maximum: 3600
+    modbus: {table: holding_register, address: 3, scale: 1}
+    mqtt: {topic: "security/siren_duration"}
+  # After arming, the entry route and interior zones are ignored for this
+  # long, so the person arming can leave. A zone still open when it ends acts
+  # as if it had just opened: the entry route starts the entry delay, an
+  # interior zone is an instant intrusion.
+  - name: alarm_exit_delay
+    label: "Alarm exit delay"
+    tag: "AS-100.XDLY"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: 30
+    minimum: 0
+    maximum: 600
+    modbus: {table: holding_register, address: 4, scale: 1}
+    mqtt: {topic: "security/exit_delay"}
+  - name: ups_test_seconds
+    label: "UPS self-test duration"
+    tag: "UPS-101.TDUR"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: 10
+    minimum: 5
+    maximum: 3600
+    modbus: {table: holding_register, address: 5, scale: 1}
+    mqtt: {topic: "power/ups_test_seconds"}
+  # The charge at which the UPS switches its output off when running on
+  # battery. Raised to 99, the next outage or breaker trip drops the load
+  # within about half a minute.
+  - name: ups_low_cutoff
+    label: "UPS low-battery cut-off"
+    tag: "UPS-101.LBCO"
+    kind: setpoint
+    type: int
+    unit: "%"
+    default: 10
+    minimum: 0
+    maximum: 99
+    modbus: {table: holding_register, address: 6, scale: 1}
+    mqtt: {topic: "power/ups_low_cutoff"}
+
+  # --- SIS-01 (S7comm, port 102) ---------------------------------------------
+  # The points above with an s7 block (the status relays SIS-01.HLTH,
+  # SIF-1.TRIP, SIF-2.TRIP, SIS-01.BYP and SIF-2.DMD, Q0.5 to Q1.1, and the
+  # release panel's SUP-401.PRE and SUP-401.REL, Q1.6 and Q1.7) are SIS-01's
+  # too. The rest live on SIS-01 alone.
+  #
+  # DB1 SIS_STAT, the process data the logic writes every scan. A client may
+  # write it with the key in PROGRAM (REMOTE takes writes to DB2 and DB100
+  # only): the bytes read back until the next scan rewrites DB1 (within a
+  # second with the CPU in RUN; in STOP nothing scans, so they stay until a
+  # restart) and change nothing in the plant. SIS-01.KEY and SIS-01.CRC are
+  # the CPU's own and always read true. A write to I or Q (in PROGRAM; in
+  # REMOTE and RUN it is refused) is acknowledged and never kept: they always
+  # read the plant's image.
+  # The transmitters: the channel values the logic uses in DB1 (a force
+  # included), and at IW64 to IW72 the raw counts the analog input module
+  # reads from the field (a proof-test injection included, a force not).
+  - name: sis_tt301a
+    label: "UPS battery temperature, SIF-1 sensor A"
+    tag: "TT-301A"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 22.6
+    display: [0, 100]
+    s7: {area: DB, db: 1, offset: 0, type: REAL, raw: {area: I, offset: 64, type: INT}}
+  - name: sis_tt301b
+    label: "UPS battery temperature, SIF-1 sensor B"
+    tag: "TT-301B"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 22.1
+    display: [0, 100]
+    s7: {area: DB, db: 1, offset: 4, type: REAL, raw: {area: I, offset: 66, type: INT}}
+  - name: sis_tt301c
+    label: "UPS battery temperature, SIF-1 sensor C"
+    tag: "TT-301C"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 22.4
+    display: [0, 100]
+    s7: {area: DB, db: 1, offset: 8, type: REAL, raw: {area: I, offset: 68, type: INT}}
+  - name: sis_tt401
+    label: "Plant room heat detector (SIF-2)"
+    tag: "TT-401"
+    kind: sensor
+    type: float
+    unit: "degC"
+    default: 18.4
+    display: [0, 100]
+    s7: {area: DB, db: 1, offset: 12, type: REAL, raw: {area: I, offset: 70, type: INT}}
+  - name: sis_at401
+    label: "Plant room smoke detector obscuration (SIF-2)"
+    tag: "AT-401"
+    kind: sensor
+    type: float
+    unit: "%/m"
+    default: 0.0
+    display: [0, 25]
+    s7: {area: DB, db: 1, offset: 16, type: REAL, raw: {area: I, offset: 72, type: INT}}
+  # The channels: each votes to trip at or above its trip point, or with its
+  # signal out of range. A deviation flag rises when a battery sensor
+  # disagrees with the median of the three.
+  - name: sis_tahh301a
+    label: "SIF-1 channel A voting to trip"
+    tag: "TAHH-301A"
+    states: ["NORMAL", "TRIP"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 0, type: BOOL}
+  - name: sis_tahh301b
+    label: "SIF-1 channel B voting to trip"
+    tag: "TAHH-301B"
+    states: ["NORMAL", "TRIP"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 1, type: BOOL}
+  - name: sis_tahh301c
+    label: "SIF-1 channel C voting to trip"
+    tag: "TAHH-301C"
+    states: ["NORMAL", "TRIP"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 2, type: BOOL}
+  - name: sis_tahh401
+    label: "SIF-2 heat channel voting to trip"
+    tag: "TAHH-401"
+    states: ["NORMAL", "ALARM"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 3, type: BOOL}
+  - name: sis_aahh401
+    label: "SIF-2 smoke channel voting to trip"
+    tag: "AAHH-401"
+    states: ["NORMAL", "ALARM"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 4, type: BOOL}
+  - name: sis_tda301a
+    label: "TT-301A deviates from the median of SIF-1's sensors"
+    tag: "TDA-301A"
+    states: ["NORMAL", "DEVIATION"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 5, type: BOOL}
+  - name: sis_tda301b
+    label: "TT-301B deviates from the median of SIF-1's sensors"
+    tag: "TDA-301B"
+    states: ["NORMAL", "DEVIATION"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 6, type: BOOL}
+  - name: sis_tda301c
+    label: "TT-301C deviates from the median of SIF-1's sensors"
+    tag: "TDA-301C"
+    states: ["NORMAL", "DEVIATION"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: DB, db: 1, offset: 20, bit: 7, type: BOOL}
+  # The functions (SIF-1.TRIP, SIF-2.TRIP, SIS-01.BYP and SIF-2.DMD are the
+  # status relays above, at Q0.6 to Q1.1).
+  - name: sif1_demand
+    label: "SIF-1 demand (its vote is met)"
+    tag: "SIF-1.DMD"
+    states: ["NORMAL", "DEMAND"]
+    kind: state
+    type: bool
+    default: 0
+    mqtt: {topic: "sis/sif1/demand"}
+    s7: {area: DB, db: 1, offset: 21, bit: 0, type: BOOL}
+  - name: sis_force_active
+    label: "SIS-01 channel force active (FRCE)"
+    tag: "SIS-01.FRCE"
+    states: ["OFF", "FORCED"]
+    kind: state
+    type: bool
+    default: 0
+    mqtt: {topic: "sis/force"}
+    s7: {area: DB, db: 1, offset: 21, bit: 1, type: BOOL}
+  # SIF-2's smoke alert, the aspirating detector's Alert level below its
+  # Fire level: ALERT while AT-401's channel value (a force included) is at
+  # or above AAH-401.SP, each RUN scan. Alarm only: no vote, no delay, no
+  # latch, no diagnostic entry. Held in STOP and STARTUP, like DB1.
+  - name: sis_aah401
+    label: "SIF-2 smoke pre-alarm (alert, no trip)"
+    tag: "AAH-401"
+    states: ["NORMAL", "ALERT"]
+    kind: state
+    type: bool
+    default: 0
+    mqtt: {topic: "sis/sif2/alert"}
+    s7: {area: DB, db: 1, offset: 21, bit: 2, type: BOOL}
+  # The key switch on the cabinet. Turned only at the cabinet: SIS-01 has no
+  # network command for it. Reported here and on the bus. RUN: no S7 write
+  # or control. REMOTE: S7 writes to DB2 and DB100 only. PROGRAM: every
+  # write, the download of DB100, STOP and the restarts. A turn changes no
+  # CPU mode.
+  - name: sis_key
+    label: "SIS-01 key switch"
+    tag: "SIS-01.KEY"
+    states: ["RUN", "PROGRAM", "REMOTE"]
+    kind: state
+    type: int
+    default: *sis_key
+    mqtt: {topic: "sis/key"}
+    s7: {area: DB, db: 1, offset: 22, type: INT}
+  # Bypass time left: 0 with no bypass, -1 for a bypass with no time limit.
+  - name: sif1_bypass_left
+    label: "SIF-1 bypass time left (-1: no limit)"
+    tag: "SIF-1.BYT"
+    kind: sensor
+    type: int
+    unit: "s"
+    default: 0
+    display: [0, 1800]
+    s7: {area: DB, db: 1, offset: 24, type: INT}
+  - name: sif2_bypass_left
+    label: "SIF-2 bypass time left (-1: no limit)"
+    tag: "SIF-2.BYT"
+    kind: sensor
+    type: int
+    unit: "s"
+    default: 0
+    display: [0, 1800]
+    s7: {area: DB, db: 1, offset: 26, type: INT}
+  # SUP-401, the clean-agent cylinder on the plant room wall and its ceiling
+  # nozzle: ARMED, PRE-DISCHARGE (SIF-2 has tripped, the sounder warns and the
+  # countdown runs), DISCHARGED (released; empty until a technician recharges
+  # it).
+  - name: suppression
+    label: "Plant room clean-agent suppression"
+    tag: "SUP-401"
+    states: ["ARMED", "PRE-DISCHARGE", "DISCHARGED"]
+    kind: state
+    type: int
+    default: 0
+    mqtt: {topic: "fire/suppression"}
+    s7: {area: DB, db: 1, offset: 28, type: INT}
+  - name: suppression_countdown
+    label: "Suppression pre-discharge time left"
+    tag: "SUP-401.T"
+    kind: sensor
+    type: int
+    unit: "s"
+    default: 0
+    display: [0, 60]
+    s7: {area: DB, db: 1, offset: 30, type: INT}
+  # The cylinder's supervisory pressure switch, wired to SIS-01's digital
+  # input module: LOW once the agent has been released, until a technician
+  # recharges the cylinder.
+  - name: suppression_pressure
+    label: "SUP-401 cylinder pressure low"
+    tag: "PSL-401"
+    states: ["NORMAL", "LOW"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: I, offset: 0, bit: 0, type: BOOL}
+  # One count a scan while SIS-01 runs (it wraps at 65535). The station
+  # alarms when it stops.
+  - name: sis_heartbeat
+    label: "SIS-01 heartbeat (one count a scan)"
+    tag: "SIS-01.HB"
+    kind: sensor
+    type: int
+    default: 0
+    display: [0, 65535]
+    s7: {area: DB, db: 1, offset: 32, type: WORD}
+  # The CRC-32 of DB100's settings (sis.logic.signature_length bytes). The
+  # plant works it out at start; the station compares it with the signature
+  # of the settings in sis.defaults, the approved ones.
+  - name: sis_signature
+    label: "SIS-01 safety settings signature (CRC-32 of DB100)"
+    tag: "SIS-01.CRC"
+    kind: state
+    type: int
+    default: 0
+    s7: {area: DB, db: 1, offset: 34, type: DWORD}
+  # The first channel to vote in the run-up to the trip (RESTART: the
+  # function came up tripped after a restart), until it is reset.
+  - name: sif1_first_out
+    label: "SIF-1 first out"
+    tag: "SIF-1.FO"
+    states: ["NONE", "TT-301A", "TT-301B", "TT-301C", "RESTART"]
+    kind: state
+    type: int
+    default: 0
+    s7: {area: DB, db: 1, offset: 38, type: INT}
+  - name: sif2_first_out
+    label: "SIF-2 first out"
+    tag: "SIF-2.FO"
+    states: ["NONE", "TT-401", "AT-401"]
+    kind: state
+    type: int
+    default: 0
+    s7: {area: DB, db: 1, offset: 40, type: INT}
+  # The CPU's mode, as SZL 0x0424 and the LEDs report it (not in a block).
+  - name: sis_mode
+    label: "SIS-01 CPU mode"
+    tag: "SIS-01.MODE"
+    states: ["STOP", "STARTUP", "RUN"]
+    kind: state
+    type: int
+    default: 2
+    mqtt: {topic: "sis/mode"}
+  # The CPU module's own RUN/STOP switch, at the cabinet (not in a block).
+  # STOP puts SIS-01 in STOP whatever the key, and holds it there: a restart
+  # over S7 is refused (even with the key in PROGRAM). Back to RUN, it makes
+  # a warm restart, in any key position.
+  - name: sis_cpu_switch
+    label: "SIS-01 CPU mode switch"
+    tag: "SIS-01.SW"
+    states: ["STOP", "RUN"]
+    kind: state
+    type: bool
+    default: 1
+    mqtt: {topic: "sis/cpu_switch"}
+  #
+  # The outputs to the final elements, Q0.0 to Q0.4 (the status relays, Q0.5
+  # to Q1.1 and Q1.6 to Q1.7, are above; the door lamps, Q1.2 to Q1.5,
+  # below). Energised is 1. The cabinet's output module lights a LED for each
+  # channel; all sixteen are in use.
+  - name: sif1_charger_relay
+    label: "SIF-1 charger trip relay (energised: UPS-101 charger permitted)"
+    tag: "XY-301A"
+    states: ["TRIP", "PERMIT"]
+    kind: state
+    type: bool
+    default: 1
+    s7: {area: Q, offset: 0, bit: 0, type: BOOL}
+  - name: sif1_isolator_relay
+    label: "SIF-1 battery isolator coil (energised: BI-101 held closed)"
+    tag: "XY-301B"
+    states: ["TRIP", "HOLD"]
+    kind: state
+    type: bool
+    default: 1
+    s7: {area: Q, offset: 0, bit: 1, type: BOOL}
+  - name: sif2_cb_trip
+    label: "SIF-2 power shutdown relay: CB-101 shunt trip and UPS-101 EPO (energise to trip)"
+    tag: "XY-401A"
+    states: ["OFF", "TRIP"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: Q, offset: 0, bit: 2, type: BOOL}
+  - name: sif2_release
+    label: "SIF-2 suppression release solenoid (energise to release)"
+    tag: "XY-401B"
+    states: ["OFF", "RELEASE"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: Q, offset: 0, bit: 3, type: BOOL}
+  - name: sif2_sounder
+    label: "Plant room suppression sounder and beacon"
+    tag: "XA-401"
+    states: ["OFF", "SOUNDING"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: Q, offset: 0, bit: 4, type: BOOL}
+  #
+  # The cabinet door's lamp outputs, Q1.2 to Q1.5, on the output module:
+  # for each function its BYPASS lamp (amber, lit while the
+  # function is bypassed) and its NORMAL lamp (white, lit while it is not).
+  # SIS-01 drives them like any output, so in STOP and STARTUP they are dark.
+  # They are wired to the door only, not to PLC-01, BMS-01 or the bus. The
+  # door's TRIPPED and RESET lamps are wired from contacts of each function's
+  # trip relay (Q0.6, Q0.7) and have no output of their own.
+  - name: sif1_bypass_lamp
+    label: "SIF-1 BYPASS lamp, amber (lit while bypassed)"
+    tag: "YL-301A"
+    states: ["OFF", "LIT"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: Q, offset: 1, bit: 2, type: BOOL}
+  - name: sif1_normal_lamp
+    label: "SIF-1 NORMAL lamp, white (lit while not bypassed)"
+    tag: "YL-301B"
+    states: ["OFF", "LIT"]
+    kind: state
+    type: bool
+    default: 1
+    s7: {area: Q, offset: 1, bit: 3, type: BOOL}
+  - name: sif2_bypass_lamp
+    label: "SIF-2 BYPASS lamp, amber (lit while bypassed)"
+    tag: "YL-401A"
+    states: ["OFF", "LIT"]
+    kind: state
+    type: bool
+    default: 0
+    s7: {area: Q, offset: 1, bit: 4, type: BOOL}
+  - name: sif2_normal_lamp
+    label: "SIF-2 NORMAL lamp, white (lit while not bypassed)"
+    tag: "YL-401B"
+    states: ["OFF", "LIT"]
+    kind: state
+    type: bool
+    default: 1
+    s7: {area: Q, offset: 1, bit: 5, type: BOOL}
+  #
+  # DB2 SIS_CMD, the commands a BPCS or engineering station writes with the
+  # key in REMOTE or PROGRAM. A command is a change of a bit: a reset bit
+  # written from 0 to 1 tries the reset and reads 0 again, a bypass bit
+  # written to the other value sets or removes the bypass, and a bit written
+  # with the value it already has does nothing (so a read-modify-write of the
+  # byte commands only the bit it changes). The result is SIS-01.CMDR.
+  # SIS-01 clears a bypass bit when the bypass expires.
+  - name: sif1_reset
+    label: "SIF-1 reset (momentary)"
+    tag: "SIF-1.RST"
+    states: ["IDLE", "RESET"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 2, offset: 0, bit: 0, type: BOOL}
+  - name: sif2_reset
+    label: "SIF-2 reset (momentary)"
+    tag: "SIF-2.RST"
+    states: ["IDLE", "RESET"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 2, offset: 0, bit: 1, type: BOOL}
+  - name: sif1_bypass
+    label: "SIF-1 bypass"
+    tag: "SIF-1.BYP"
+    states: ["NORMAL", "BYPASSED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 2, offset: 0, bit: 2, type: BOOL}
+  - name: sif2_bypass
+    label: "SIF-2 bypass"
+    tag: "SIF-2.BYP"
+    states: ["NORMAL", "BYPASSED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 2, offset: 0, bit: 3, type: BOOL}
+  - name: sis_command_result
+    label: "Result of the last command to SIS-01"
+    tag: "SIS-01.CMDR"
+    states: ["NONE", "DONE", "REFUSED: CAUSE PRESENT", "REFUSED: NOT TRIPPED", "REFUSED: KEY IN RUN",
+             "REFUSED: CPU NOT IN RUN"]
+    kind: state
+    type: int
+    default: 0
+    s7: {area: DB, db: 2, offset: 2, type: INT}
+  #
+  # DB100 SAFE_PAR, the safety settings: what a write (the key in REMOTE or
+  # PROGRAM) or a download (PROGRAM only) changes, taking effect at the next
+  # scan. Stored as written, with no range check (an S7 data block holds
+  # what it is given), not even a REAL that is not a number: the logic then
+  # compares as IEEE 754 does (nothing is at or above NaN). Every INT and
+  # every REAL has a defined effect (Design, "SIS-01 logic"). The display
+  # range is the station's scale only; the station draws any value other
+  # than the approved one (from sis.defaults) in red.
+  - name: sif1_trip_point
+    label: "SIF-1 battery temperature trip point"
+    tag: "TAHH-301.SP"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: *sif1_trip_point
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 0, type: REAL}
+  # Votes needed to trip, of SIF-1's three channels: 2 is 2oo3. 4 or more can
+  # never be met; 0 or less always is (a false trip after the delay).
+  - name: sif1_votes
+    label: "SIF-1 votes needed to trip (of 3)"
+    tag: "SIF-1.VOTE"
+    kind: setpoint
+    type: int
+    default: *sif1_votes
+    display: [0, 3]
+    s7: {area: DB, db: 100, offset: 4, type: INT}
+  # The trip delay, an on-delay timer: SIF-1 trips once its demand has stood
+  # this many seconds (0 or less: on the first scan with demand).
+  - name: sif1_delay
+    label: "SIF-1 trip delay"
+    tag: "SIF-1.DLY"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: *sif1_delay
+    display: [0, 60]
+    s7: {area: DB, db: 100, offset: 6, type: INT}
+  - name: sif1_deviation_limit
+    label: "SIF-1 sensor deviation limit"
+    tag: "TDA-301.SP"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: *sif1_deviation_limit
+    display: [0, 20]
+    s7: {area: DB, db: 100, offset: 8, type: REAL}
+  - name: sif2_heat_trip
+    label: "SIF-2 heat detector trip point"
+    tag: "TAHH-401.SP"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: *sif2_heat_trip
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 12, type: REAL}
+  - name: sif2_smoke_trip
+    label: "SIF-2 smoke detector trip point"
+    tag: "AAHH-401.SP"
+    kind: setpoint
+    type: float
+    unit: "%/m"
+    default: *sif2_smoke_trip
+    display: [0, 25]
+    s7: {area: DB, db: 100, offset: 16, type: REAL}
+  # Votes needed to trip, of SIF-2's two channels: 1 is 1oo2. 3 or more can
+  # never be met; 0 or less always is.
+  - name: sif2_votes
+    label: "SIF-2 votes needed to trip (of 2)"
+    tag: "SIF-2.VOTE"
+    kind: setpoint
+    type: int
+    default: *sif2_votes
+    display: [0, 2]
+    s7: {area: DB, db: 100, offset: 20, type: INT}
+  # The same on-delay for SIF-2.
+  - name: sif2_delay
+    label: "SIF-2 trip delay"
+    tag: "SIF-2.DLY"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: *sif2_delay
+    display: [0, 60]
+    s7: {area: DB, db: 100, offset: 22, type: INT}
+  - name: suppression_delay
+    label: "Suppression pre-discharge delay"
+    tag: "SUP-401.DLY"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: *suppression_delay
+    display: [0, 60]
+    s7: {area: DB, db: 100, offset: 24, type: INT}
+  # How long a bypass lasts before SIS-01 removes it; 0 or less is no limit.
+  - name: sis_bypass_limit
+    label: "SIS-01 bypass time limit (0 or less: no limit)"
+    tag: "SIS-01.BYPL"
+    kind: setpoint
+    type: int
+    unit: "s"
+    default: *bypass_limit
+    display: [0, 3600]
+    s7: {area: DB, db: 100, offset: 26, type: INT}
+  # Channel forces: with a force set, the channel reads its force value
+  # instead of its transmitter, and the CPU's FRCE LED lights. Not part of
+  # the signature.
+  - name: tt301a_force
+    label: "TT-301A force"
+    tag: "TT-301A.FRC"
+    states: ["OFF", "FORCED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 100, offset: 28, bit: 0, type: BOOL}
+  - name: tt301b_force
+    label: "TT-301B force"
+    tag: "TT-301B.FRC"
+    states: ["OFF", "FORCED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 100, offset: 28, bit: 1, type: BOOL}
+  - name: tt301c_force
+    label: "TT-301C force"
+    tag: "TT-301C.FRC"
+    states: ["OFF", "FORCED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 100, offset: 28, bit: 2, type: BOOL}
+  - name: tt401_force
+    label: "TT-401 force"
+    tag: "TT-401.FRC"
+    states: ["OFF", "FORCED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 100, offset: 28, bit: 3, type: BOOL}
+  - name: at401_force
+    label: "AT-401 force"
+    tag: "AT-401.FRC"
+    states: ["OFF", "FORCED"]
+    kind: command
+    type: bool
+    default: 0
+    s7: {area: DB, db: 100, offset: 28, bit: 4, type: BOOL}
+  - name: tt301a_force_value
+    label: "TT-301A force value"
+    tag: "TT-301A.FV"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: 25.0
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 30, type: REAL}
+  - name: tt301b_force_value
+    label: "TT-301B force value"
+    tag: "TT-301B.FV"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: 25.0
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 34, type: REAL}
+  - name: tt301c_force_value
+    label: "TT-301C force value"
+    tag: "TT-301C.FV"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: 25.0
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 38, type: REAL}
+  - name: tt401_force_value
+    label: "TT-401 force value"
+    tag: "TT-401.FV"
+    kind: setpoint
+    type: float
+    unit: "degC"
+    default: 20.0
+    display: [0, 100]
+    s7: {area: DB, db: 100, offset: 42, type: REAL}
+  - name: at401_force_value
+    label: "AT-401 force value"
+    tag: "AT-401.FV"
+    kind: setpoint
+    type: float
+    unit: "%/m"
+    default: 0.0
+    display: [0, 25]
+    s7: {area: DB, db: 100, offset: 46, type: REAL}
+  # The smoke alert level, an operator-adjustable, alarm-only limit: written
+  # and downloaded like every setting, with no range check, but outside the
+  # signature (a change raises no settings alarm). 0 or less always alerts;
+  # NaN never does, nor in effect a level at AT-401's full scale (25 %/m)
+  # or above it, which the plant room's smoke never reaches.
+  - name: sif2_smoke_alert
+    label: "SIF-2 smoke alert level (alarm only, not signed)"
+    tag: "AAH-401.SP"
+    kind: setpoint
+    type: float
+    unit: "%/m"
+    default: *sif2_smoke_alert
+    display: [0, 25]
+    s7: {area: DB, db: 100, offset: 50, type: REAL}

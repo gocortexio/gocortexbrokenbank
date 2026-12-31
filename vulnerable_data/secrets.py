@@ -169,7 +169,7 @@ TEST_THREAT_ENDPOINTS = {
 
 # Email configuration with password
 SMTP_PASSWORD = "email_password_123!"
-EMAIL_HOST_USER = "noreply@cortexbank.com"
+EMAIL_HOST_USER = "noreply@marsbank.example"
 EMAIL_HOST_PASSWORD = "smtp_secret_password"
 
 # Third-party service keys
@@ -179,6 +179,19 @@ PAYPAL_CLIENT_SECRET = "EGnHDxD_qRPdaLdHqTlr8k_4a_k-8EXAMPLE"
 # Webhook secrets
 GITHUB_WEBHOOK_SECRET = "webhook_secret_for_github_integration"
 STRIPE_WEBHOOK_SECRET = "whsec_webhook_secret_for_stripe_events"
+
+# Twitter (X) API credentials for the bank's social media account: the
+# 25-character API key, the 50-character API key secret and an app-only
+# bearer token. Fictional values in the real formats.
+TWITTER_API_KEY = "EXAMPLEM1eWrP3uIZ35wyVpbD"
+TWITTER_API_SECRET = "EXAMPLEO0tdDFPu2OOjUz597TYG1TRtznn2keSriyRPwHaEbUO"
+TWITTER_BEARER_TOKEN = "AAAAAAAAAAAAAAAAAAAAAAEXAMPLE%2FFAKEolLr7GG4GWIm2sTVPHQ8emEeJ0Xf5VS5hBgtEzCyUlb1bjKbdWZrmhEu4DgwhUd7470jQd"
+
+# Dropbox short-lived access tokens ("sl." prefix) for the statement export,
+# nightly backup and board reporting apps. Fictional values in the real format.
+DROPBOX_STATEMENTS_ACCESS_TOKEN = "sl.EXAMPLE-statements-nrb44Ds0EXR-ox_EVybB6X22ErphBWafZa75WVaOVQMQT948pt2h91AoliUjoLFrvIuzPhqmO_y-6pLE7dbv_hvTHKtiIPTppRpomNDBjRLOXeiQtmhk"
+DROPBOX_BACKUP_ACCESS_TOKEN = "sl.EXAMPLE-backup-JACKTFDayOSAguhfnCixKP09AnqjYFGuMLBqGoTvYzhF9s4WMYR9IehS87jCenlkXOajNSDo1HD7NlWpopgVHkaRZSjoumQQFQzcmPexqFUs_TViMrm_7HAe"
+DROPBOX_REPORTS_ACCESS_TOKEN = "sl.EXAMPLE-reports-AD4B6Cy_FDd2x9KAL02Ia9_0x_W816HX-0yuzKNYxOW0ul1_KCK4Me77Jh_vFDSezBxziN5j73hhqL4cVWH7Rmw0XYhBmiq09wX5qITb4NFOqIQ1MWr7eTY"
 
 print("This file contains intentionally vulnerable secrets for CI/CD security testing.")
 print("These credentials are fake and should never be used in production.")

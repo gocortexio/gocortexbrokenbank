@@ -4,8 +4,9 @@
 #
 # Versions in the "Installed in container" sections below match the pip install
 # block in Dockerfile exactly. Changes there must be mirrored here.
-# Versions in the "SCA scanner only" section are not installed at runtime; they
-# exist solely so SCA tooling reports CVE coverage for those ecosystems.
+# Versions in the "SCA scanner only" section are not installed in the container;
+# they exist solely so SCA tooling reports CVE coverage for those ecosystems.
+# Some of those packages are present at other versions (see that section).
 
 # Web Framework with known vulnerabilities (installed in container)
 Flask==2.0.1
@@ -33,7 +34,7 @@ cryptography==39.0.0
 requests==2.25.1
 urllib3==1.26.5
 
-# Serialization vulnerabilities
+# Serialisation vulnerabilities
 PyYAML==6.0
 
 # LDAP injection vulnerabilities  
@@ -67,12 +68,17 @@ opentelemetry-exporter-prometheus==0.62b0
 prometheus-client==0.20.0
 
 # -----------------------------------------------------------------------------
-# SCA scanner only - the packages below are NOT installed in the container.
+# SCA scanner only - the versions below are NOT installed in the container.
 # They are listed here so SCA tooling reports CVE coverage across additional
 # ecosystems (PostgreSQL driver, XML processing, ML/data, crypto, networking,
-# dev tooling).
+# dev tooling). Some of the packages are present at other versions: numpy (a
+# dependency of llama-cpp-python), pip, setuptools and wheel, and lxml (see
+# below).
 # -----------------------------------------------------------------------------
 psycopg2-binary==2.9.6
+# lxml 4.6.3 does not build on Python 3.11, so this pin is for scanners only.
+# The container installs lxml 4.9.0, the oldest release that builds there,
+# for the /xml handlers (see the Dockerfile).
 lxml==4.6.3
 paramiko==2.7.2
 pycrypto==2.6.1
@@ -97,7 +103,7 @@ defusedxml==0.6.0
 # Template injection vulnerabilities
 tornado==6.1
 
-# Insecure deserialization
+# Insecure deserialisation
 pickle-mixin==1.0.2
 
 # Weak random number generation
@@ -118,10 +124,9 @@ hashlib-compat==1.0.1
 # =============================================================================
 # Installed in container (returns to runtime tier)
 # =============================================================================
-# PyGremlinBox varied license packages for license compliance testing
+# PyGremlinBox varied licence packages for licence compliance testing
 # All 65 PyGremlinBox packages below ARE installed in the container by the
-# Dockerfile pip install block. They trigger SCA license policy alerts for
-# comprehensive testing.
+# Dockerfile pip install block. They trigger SCA licence policy alerts.
 pygremlinbox-agpl-1-0==1.4.6
 pygremlinbox-agpl-1-0-only==1.4.6
 pygremlinbox-agpl-1-0-or-later==1.4.6

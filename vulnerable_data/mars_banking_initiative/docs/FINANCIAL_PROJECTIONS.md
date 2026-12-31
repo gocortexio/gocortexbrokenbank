@@ -107,7 +107,7 @@ Unauthorised disclosure could result in:
 - Criminal prosecution under trade secret laws
 
 If you are not authorised to view this document, please contact
-security@gocortex.io immediately and destroy all copies.
+security@marsbank.example immediately and destroy all copies.
 
 ---
 

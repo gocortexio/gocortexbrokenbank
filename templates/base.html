@@ -8,6 +8,7 @@
     <meta name="author" content="Simon Sigre, GoCortex">
     <meta name="description" content="GoCortex Broken Bank - Intentionally vulnerable banking application for CI/CD security testing">
     <title>{% block title %}{{ locale.landing_copy.title }}{% endblock %}</title>
+    <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" type="image/vnd.microsoft.icon">
     
     <!-- Bootstrap 5 CSS -->
     <link href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}" rel="stylesheet">
@@ -61,7 +62,7 @@
                         </a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link" href="http://{{ request.host.split(':')[0] }}:6666/" target="_blank" rel="noopener">
+                        <a class="nav-link" href="http://{{ request.host.split(':')[0] }}:7070/" target="_blank" rel="noopener">
                             <i data-feather="activity" class="me-1"></i>Live Ticker
                         </a>
                     </li>

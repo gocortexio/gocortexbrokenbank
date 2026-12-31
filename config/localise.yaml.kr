@@ -180,7 +180,7 @@ exploit_section:
 
   php_estatements:
     title: "PHP eStatement 포털"
-    description: "Apache mod_php의 PHP 8.4.26, 포트 8085. PHP2Shell: CVE-2026-109618 / CVE-2026-109619 (CVSS 9.2)"
+    description: "Apache mod_php의 PHP 8.4.26, 포트 8085. PHP2Shell RCE: CVE-2026-109618 (CVSS 9.8 Critical), CVE-2026-109619 (CVSS 8.1 High)"
     button_text: "포털 열기 (8085)"
 
 cta:
@@ -663,16 +663,20 @@ spaceatm:
   terminal:
     title: "SpaceATM 터미널"
     subtitle: "화성 뱅킹 이니셔티브"
-    boot_message: "SpaceATM 터미널 v1.7.0 - 초기화 중..."
+    boot_message: "SpaceATM 터미널 v1.8.0 - 초기화 중..."
     ready_message: "터미널 준비 완료"
     manufacturer: "GoCortex IO Co., Ltd."
     manufacturer_location: "서울특별시 강남구 테헤란로 427"
     testing_facility: "판교 테스트 시설"
     serial_prefix: "SEL-SA"
     serial_number: "SEL-SA-003847"
+    # The terminal itself is ATM-001 at MARS-OLY-01 whatever the locale; the
+    # serial and currency above are Korean translation references only.
+    asset: "ATM-001"
+    site: "MARS-OLY-01 Olympus Mons Branch"
     model: "SA-7000 시리즈"
     firmware: "FW-2025.03.1"
-    version_label: "Broken Bank v1.7.0"
+    version_label: "Broken Bank v1.8.0"
     cve_surface: "CVE-2025-55182"
   
   currency:

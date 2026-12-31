@@ -49,19 +49,37 @@ function animateCounters() {
     counters.forEach(counter => observer.observe(counter));
 }
 
+// Counts a stat card up from zero to the figure it shows, keeping what is
+// around the number ("$24,567", "+12.5%"). A card that is not a figure
+// ("Gold") is left as it is.
 function animateCounter(element) {
-    const target = parseInt(element.textContent);
+    const original = element.textContent.trim();
+    const match = original.match(/^([^0-9]*)([0-9][0-9,]*)(\.[0-9]+)?([^0-9]*)$/);
+    if (!match) {
+        return;
+    }
+    const prefix = match[1];
+    const grouped = match[2].indexOf(',') !== -1;
+    const decimals = match[3] ? match[3].length - 1 : 0;
+    const suffix = match[4];
+    const target = parseFloat(match[2].replace(/,/g, '') + (match[3] || ''));
+    const format = (value) => prefix + value.toLocaleString('en-GB', {
+        minimumFractionDigits: decimals,
+        maximumFractionDigits: decimals,
+        useGrouping: grouped,
+    }) + suffix;
     const duration = 2000; // 2 seconds
     const step = target / (duration / 16); // 60 FPS
+    const scale = Math.pow(10, decimals);
     let current = 0;
 
     const timer = setInterval(() => {
         current += step;
-        if (current >= target) {
-            element.textContent = target;
+        if (!(current < target)) {
+            element.textContent = original;
             clearInterval(timer);
         } else {
-            element.textContent = Math.floor(current);
+            element.textContent = format(Math.floor(current * scale) / scale);
         }
     }, 16);
 }
@@ -104,7 +122,7 @@ if ('performance' in window) {
             console.log('Page Load Performance:', {
                 loadTime: perfData.loadEventEnd - perfData.loadEventStart,
                 domContentLoaded: perfData.domContentLoadedEventEnd - perfData.domContentLoadedEventStart,
-                totalTime: perfData.loadEventEnd - perfData.navigationStart
+                totalTime: perfData.loadEventEnd - perfData.startTime
             });
         }, 0);
     });

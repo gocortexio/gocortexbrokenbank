@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: GoCortexIO
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Facility controller runtime dependencies. Everything else (Modbus, BACnet,
+# MQTT, HTTP shipping) is implemented in the standard library.
+#
+# The Dockerfile installs these with --require-hashes, so a rebuild installs
+# exactly these files or fails. Each version carries the SHA-256 of every file
+# pip may choose for the image: PyYAML's CPython 3.11 manylinux wheels for
+# linux/amd64 and linux/arm64, supervisor's universal wheel, and each source
+# archive. supervisor needs setuptools, which the base image already carries,
+# so pip installs nothing else. To change a version, take the new files'
+# sha256 digests from PyPI (or pip download them for both platforms and run
+# sha256sum) and replace the hashes with the version.
+pyyaml==6.0.2 \
+    --hash=sha256:3ad2a3decf9aaba3d29c8f537ac4b243e36bef957511b4766cb0057d32b0be85 \
+    --hash=sha256:5d225db5a45f21e78dd9358e58a98702a0302f2659a3c6cd320564b75b86f47c \
+    --hash=sha256:d584d9ec91ad65861cc08d42e834324ef890a082e591037abe114850ff7bbc3e
+supervisor==4.2.5 \
+    --hash=sha256:2ecaede32fc25af814696374b79e42644ecaba5c09494c51016ffda9602d0f08 \
+    --hash=sha256:34761bae1a23c58192281a5115fb07fbf22c9b0133c08166beffc70fed3ebc12

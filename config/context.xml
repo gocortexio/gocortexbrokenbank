@@ -3,8 +3,15 @@
   Intentionally vulnerable Tomcat context configuration
   Weak security settings for comprehensive testing
 -->
-<Context>
-    <!-- VULNERABLE: Disable session persistence to enable CVE-2020-9484 testing -->
+<!--
+  VULNERABLE: Weak session cookie. useHttpOnly="false" sends JSESSIONID
+  without the HttpOnly flag, so script on any page of a web application (an
+  XSS payload, for one) can read the session ID and hijack the session.
+  Tomcat 8.5.0 has no SameSite support (sameSiteCookies arrived in 8.5.42),
+  so the cookie carries no SameSite attribute either.
+-->
+<Context useHttpOnly="false">
+    <!-- VULNERABLE: file-based session persistence (PersistentManager with a FileStore), the CVE-2020-9484 precondition -->
     <!-- Session files can be manipulated for RCE exploitation -->
     <Manager className="org.apache.catalina.session.PersistentManager">
         <Store className="org.apache.catalina.session.FileStore"/>
@@ -20,8 +27,4 @@
     
     <!-- VULNERABLE: Enable directory listings -->
     <Parameter name="listings" value="true" override="false"/>
-    
-    <!-- VULNERABLE: Weak session cookie settings -->
-    <CookieProcessor className="org.apache.tomcat.util.http.Rfc6265CookieProcessor"
-                     sameSiteCookies="none"/>
 </Context>

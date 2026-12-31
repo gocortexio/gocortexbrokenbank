@@ -1,6 +1,8 @@
 /* SPDX-FileCopyrightText: GoCortexIO */
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+/* No web fonts are fetched: an ATM on an isolated range reaches no font
+   service, and no visitor's browser is sent to one. IBM Plex Mono and Inter
+   are used where the device has them, otherwise the local fonts after them. */
 
 :root {
   --atm-bg: #0a0a0a;
@@ -15,8 +17,10 @@
   --atm-text-dim: #666666;
   --atm-glass: rgba(0, 204, 102, 0.05);
   --atm-glass-border: rgba(0, 204, 102, 0.15);
-  --atm-mono: 'IBM Plex Mono', 'Courier New', monospace;
-  --atm-sans: 'Inter', -apple-system, sans-serif;
+  --atm-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas,
+    'DejaVu Sans Mono', 'Liberation Mono', 'Courier New', monospace;
+  --atm-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
 }
 
 * {
@@ -576,4 +580,76 @@ html, body {
 @keyframes fadeIn {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ATM-001's PC without power: the whole terminal dark, nothing to touch */
+.pc-off {
+  position: fixed;
+  inset: 0;
+  background: #000;
+  z-index: 1000;
+}
+
+/* ATM-001's PC booting: the vendor's start screen, no input */
+.pc-boot {
+  position: fixed;
+  inset: 0;
+  background: #030303;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  font-family: var(--atm-mono);
+}
+
+.pc-boot-brand {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--atm-green);
+  letter-spacing: 3px;
+  text-transform: uppercase;
+}
+
+.pc-boot-model {
+  font-size: 12px;
+  color: var(--atm-text-dim);
+  letter-spacing: 2px;
+}
+
+.pc-boot-text {
+  font-size: 12px;
+  color: var(--atm-text);
+}
+
+.pc-boot-bar {
+  width: 240px;
+  height: 6px;
+  border: 1px solid var(--atm-green-dim);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.pc-boot-bar span {
+  display: block;
+  width: 30%;
+  height: 100%;
+  background: var(--atm-green);
+  animation: pcBoot 1.6s ease-in-out infinite;
+}
+
+@keyframes pcBoot {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(340%); }
+}
+
+/* the dispenser inhibited or empty: cash withdrawals unavailable */
+.menu-btn:disabled,
+.menu-btn:disabled:hover {
+  color: var(--atm-text-dim);
+  border-color: var(--atm-glass-border);
+  background: transparent;
+  transform: none;
+  cursor: not-allowed;
 }

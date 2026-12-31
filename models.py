@@ -58,3 +58,98 @@ class Transaction(db.Model):
     amount = db.Column(db.Float, nullable=False)
     description = db.Column(db.Text)
     timestamp = db.Column(db.DateTime, default=db.func.current_timestamp())
+
+
+# Fictional users written to an empty database at start-up (seed_demo_users),
+# so the SQLite file holds credentials worth stealing. Every name, address,
+# key, account number and identifier here is invented: the e-mail domain is
+# the reserved .example, the SSN-format values use area number 000 (never
+# issued) and the routing numbers start with 99 (not a valid prefix).
+DEMO_USERS = (
+    {
+        "username": "admin",
+        "email": "admin@marsbank.example",
+        "password": "password123",
+        "api_key": "bb_api_EXAMPLE_admin_4f7c2a9e1d3b",
+        "secret_token": "bb_tok_EXAMPLE_admin_9a8b7c6d5e4f3a2b1c0d",
+        "account_number": "40000001",
+        "balance": 2500000.00,
+        "ssn": "000-11-0001",
+        "routing_number": "990000001",
+    },
+    {
+        "username": "e.blackwood",
+        "email": "eleanor.blackwood@marsbank.example",
+        "password": "Blackwood2028!",
+        "api_key": "bb_api_EXAMPLE_eblackwood_8c1d2e3f4a5b",
+        "secret_token": "bb_tok_EXAMPLE_eblackwood_1f2e3d4c5b6a7980",
+        "account_number": "40000002",
+        "balance": 184250.75,
+        "ssn": "000-11-0002",
+        "routing_number": "990000002",
+    },
+    {
+        "username": "m.chen",
+        "email": "marcus.chen@marsbank.example",
+        "password": "MarsGateway1",
+        "api_key": "bb_api_EXAMPLE_mchen_3b4c5d6e7f80",
+        "secret_token": "bb_tok_EXAMPLE_mchen_0a1b2c3d4e5f6a7b8c9d",
+        "account_number": "40000003",
+        "balance": 9120.40,
+        "ssn": "000-11-0003",
+        "routing_number": "990000003",
+    },
+    {
+        "username": "p.sharma",
+        "email": "priya.sharma@marsbank.example",
+        "password": "Orbital#Auth7",
+        "api_key": "bb_api_EXAMPLE_psharma_6e7f8091a2b3",
+        "secret_token": "bb_tok_EXAMPLE_psharma_5d6e7f8091a2b3c4d5e6",
+        "account_number": "40000004",
+        "balance": 56310.00,
+        "ssn": "000-11-0004",
+        "routing_number": "990000004",
+    },
+    {
+        "username": "ares_ops",
+        "email": "ares-ops@marsbank.example",
+        "password": "AresOps-Deploy-2028",
+        "api_key": "bb_api_EXAMPLE_aresops_c4d5e6f70819",
+        "secret_token": "bb_tok_EXAMPLE_aresops_7c8d9e0f1a2b3c4d5e6f",
+        "account_number": "40000005",
+        "balance": 0.00,
+        "ssn": "000-11-0005",
+        "routing_number": "990000005",
+    },
+)
+
+
+def seed_demo_users():
+    """Write DEMO_USERS, each with one bank account, to an empty user table.
+
+    Returns the number of users added: 0 when the table already has rows,
+    so a database kept on a volume is never duplicated or overwritten.
+    Must run inside an application context.
+    """
+    if User.query.first() is not None:
+        return 0
+    for entry in DEMO_USERS:
+        user = User(
+            username=entry["username"],
+            email=entry["email"],
+            api_key=entry["api_key"],
+            secret_token=entry["secret_token"],
+        )
+        # Vulnerable: set_password keeps the plaintext beside the hash
+        user.set_password(entry["password"])
+        db.session.add(user)
+        db.session.flush()
+        db.session.add(BankAccount(
+            account_number=entry["account_number"],
+            user_id=user.id,
+            balance=entry["balance"],
+            ssn=entry["ssn"],
+            routing_number=entry["routing_number"],
+        ))
+    db.session.commit()
+    return len(DEMO_USERS)

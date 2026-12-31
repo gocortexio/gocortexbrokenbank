@@ -4,7 +4,7 @@ import './globals.css';
 
 export const metadata = {
   title: 'SpaceATM Terminal - Mars Banking Initiative',
-  description: 'GoCortex Broken Bank SpaceATM Terminal v1.7.0',
+  description: 'GoCortex Broken Bank SpaceATM Terminal v1.8.0',
 };
 
 export default function RootLayout({ children }) {
@@ -18,8 +18,9 @@ export default function RootLayout({ children }) {
               <div className="atm-subtitle">Mars Banking Initiative</div>
             </div>
             <div className="atm-header-right">
+              <div>ATM-001 | MARS-OLY-01 Olympus Mons Branch</div>
               <div>SA-7000 Series | FW-2025.03.1</div>
-              <div>Broken Bank v1.7.0</div>
+              <div>Broken Bank v1.8.0</div>
             </div>
           </div>
           <div className="atm-screen">

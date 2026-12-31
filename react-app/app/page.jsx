@@ -2,8 +2,24 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { ping } from './actions';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { ping, reportMode, withdrawCash, dispenseTestStart, dispenseTestStop, atmStatus } from './actions';
+
+// Which ATM mode each screen belongs to, as reported to the site.
+const SCREEN_MODES = {
+  pin: 'in_service', menu: 'session', balance: 'session', withdraw: 'session', deposit: 'session',
+  history: 'session', service: 'supervisor', diagnostics: 'supervisor', cassette: 'supervisor',
+};
+// What the cassettes hold when the terminal cannot reach the dispenser.
+const STANDALONE_CASSETTES = [
+  { denomination: 20, count: 1840 }, { denomination: 50, count: 1712 },
+  { denomination: 50, count: 1965 }, { denomination: 100, count: 1290 },
+];
+const CASSETTE_CAPACITY = 2000;
+const CDM_STATE_LABELS = {
+  idle: 'READY', dispensing: 'PICKING NOTES', presented: 'BUNDLE PRESENTED',
+  purging: 'PURGING TO REJECT BIN', empty: 'CASSETTES EMPTY', offline: 'NO POWER',
+};
 
 const ACCOUNTS = {
   '1234': {
@@ -65,6 +81,21 @@ export default function ATMPage() {
   const [jackpotAmount, setJackpotAmount] = useState(0);
   const [jackpotNotes, setJackpotNotes] = useState(0);
   const [floatingNotes, setFloatingNotes] = useState([]);
+  const [site, setSite] = useState(null);
+  const [jackpotLive, setJackpotLive] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const withdrawTimer = useRef(null);
+  const cardIn = useRef(false);          // a session is open
+  const reported = useRef({ mode: 'in_service', screen: 'pin' });
+  const stoppedHere = useRef(false);     // this screen ended the test
+  const lastInput = useRef(Date.now());
+  const lastPc = useRef('UP');
+  // ATM-001's PC as the site has it (UP standalone): OFF is a dark terminal,
+  // BOOTING its start screen
+  const pc = site && site.pc ? site.pc : 'UP';
+  // the dispenser inhibited by the site, or empty: no cash to offer
+  const cashUnavailable = !!(site && site.connected && site.cdm
+    && (site.cdm.inhibited || site.cdm.state === 'empty'));
 
   const handlePinKey = useCallback((key) => {
     if (screen !== 'pin') return;
@@ -86,6 +117,7 @@ export default function ATMPage() {
       }
       
       if (ACCOUNTS[pin]) {
+        cardIn.current = true;
         setCurrentAccount({ ...ACCOUNTS[pin], pin });
         setScreen('menu');
         setPin('');
@@ -114,18 +146,34 @@ export default function ATMPage() {
     }
   }, [pin, screen, attempts]);
 
-  const handleWithdraw = (amount) => {
-    if (!currentAccount) return;
+  const handleWithdraw = async (amount) => {
+    if (busy || !currentAccount || !(amount > 0)) return;
+    if (!Number.isInteger(amount) || amount % 10 !== 0) {
+      setMessage({ type: 'error', text: 'Enter an amount in whole multiples of $10' });
+      return;
+    }
     if (amount > currentAccount.balance) {
       setMessage({ type: 'error', text: 'Insufficient funds' });
       return;
     }
-    setCurrentAccount(prev => ({ ...prev, balance: prev.balance - amount }));
+    setBusy(true);
+    setMessage({ type: 'success', text: `Dispensing $${amount.toFixed(2)}...` });
+    const result = await withdrawCash(amount).catch(() => ({ connected: false }));
+    if (!cardIn.current) return;          // the card came out while we waited
+    if (result.connected && result.result !== 'accepted') {
+      setBusy(false);
+      setMessage({ type: 'error', text: `Unable to dispense: ${result.reason || 'dispenser fault'}` });
+      return;
+    }
+    setCurrentAccount(prev => (prev ? { ...prev, balance: prev.balance - amount } : prev));
     setMessage({ type: 'success', text: `Dispensing $${amount.toFixed(2)}... Please collect your cash.` });
-    setTimeout(() => {
+    // with a real dispenser, wait for the bundle to be presented and taken
+    withdrawTimer.current = setTimeout(() => {
+      withdrawTimer.current = null;
+      setBusy(false);
       setMessage(null);
       setScreen('menu');
-    }, 2500);
+    }, result.connected ? 6000 : 2500);
   };
 
   const handleDeposit = () => {
@@ -134,16 +182,20 @@ export default function ATMPage() {
       setMessage({ type: 'error', text: 'Enter a valid amount' });
       return;
     }
-    setCurrentAccount(prev => ({ ...prev, balance: prev.balance + amount }));
+    setCurrentAccount(prev => (prev ? { ...prev, balance: prev.balance + amount } : prev));
     setMessage({ type: 'success', text: `Deposit of $${amount.toFixed(2)} successful.` });
     setDepositAmount('');
-    setTimeout(() => {
+    withdrawTimer.current = setTimeout(() => {
+      withdrawTimer.current = null;
       setMessage(null);
       setScreen('menu');
     }, 2500);
   };
 
   const exitToPin = () => {
+    if (withdrawTimer.current) { clearTimeout(withdrawTimer.current); withdrawTimer.current = null; }
+    cardIn.current = false;
+    setBusy(false);
     setScreen('pin');
     setCurrentAccount(null);
     setPin('');
@@ -152,19 +204,106 @@ export default function ATMPage() {
     setDepositAmount('');
   };
 
-  const startJackpot = () => {
-    setJackpotActive(true);
+  const startJackpot = async () => {
+    if (jackpotActive) return;
+    // know whether a real dispenser is behind the test before showing it
+    const started = await dispenseTestStart().catch(() => ({ started: false }));
+    if (started.started) {
+      const fresh = await atmStatus('supervisor', 'jackpot').catch(() => null);
+      if (fresh) setSite(fresh);
+    }
     setJackpotAmount(0);
     setJackpotNotes(0);
     setFloatingNotes([]);
+    setJackpotLive(!!started.started);
+    setJackpotActive(true);
   };
 
   useEffect(() => {
     ping().catch(() => {});
   }, []);
 
+  // Tell the site what the ATM is doing whenever the screen changes.
+  const typing = screen === 'pin' && pin.length > 0;
   useEffect(() => {
-    if (!jackpotActive) return;
+    const mode = jackpotActive ? 'supervisor' : (SCREEN_MODES[screen] || 'in_service');
+    // someone entering a PIN is not a session yet, but the camera can see them
+    const name = jackpotActive ? 'jackpot' : typing ? 'pin_entry' : screen;
+    reported.current = { mode, screen: name };
+    reportMode(mode, name).catch(() => {});
+  }, [screen, jackpotActive, typing]);
+
+  // An ATM ends a session nobody is using, and drops a PIN half typed.
+  useEffect(() => {
+    const touch = () => { lastInput.current = Date.now(); };
+    window.addEventListener('pointerdown', touch);
+    window.addEventListener('keydown', touch);
+    const timer = setInterval(() => {
+      const idle = Date.now() - lastInput.current;
+      if (jackpotActive || busy) return;
+      if (screen === 'pin' && pin && idle > 30000) setPin('');
+      if (SCREEN_MODES[screen] === 'session' && idle > 90000) exitToPin();
+    }, 5000);
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      window.removeEventListener('keydown', touch);
+      clearInterval(timer);
+    };
+  });
+
+  // The dispenser's status, for diagnostics, the cassette screen and the test.
+  useEffect(() => {
+    let stopped = false;
+    const poll = () => atmStatus(reported.current.mode, reported.current.screen)
+      .then(s => { if (!stopped) setSite(s); }).catch(() => {});
+    poll();
+    const timer = setInterval(poll, jackpotActive ? 500 : 2000);
+    return () => { stopped = true; clearInterval(timer); };
+  }, [jackpotActive]);
+
+  // The PC lost its power (or is booting): everything on the screen has gone,
+  // and it starts afresh on the PIN screen when it is up again.
+  useEffect(() => {
+    if (pc !== 'UP' && lastPc.current === 'UP') {
+      if (withdrawTimer.current) { clearTimeout(withdrawTimer.current); withdrawTimer.current = null; }
+      cardIn.current = false;
+      stoppedHere.current = false;
+      setBusy(false);
+      setScreen('pin');
+      setCurrentAccount(null);
+      setPin('');
+      setPinError('');
+      setAttempts(3);
+      setMessage(null);
+      setWithdrawAmount('');
+      setDepositAmount('');
+      setJackpotActive(false);
+      setJackpotLive(false);
+      setFloatingNotes([]);
+    }
+    lastPc.current = pc;
+  }, [pc]);
+
+  // A dispense test runs on the ATM's PC, so it survives a reload of this
+  // screen: show it again rather than pretending the ATM is idle.
+  useEffect(() => {
+    if (site && site.jackpot && !site.jackpot.active) stoppedHere.current = false;
+    if (site && site.jackpot && site.jackpot.active && !jackpotActive && !stoppedHere.current) {
+      setScreen('service');
+      setJackpotLive(true);
+      setJackpotActive(true);
+    }
+  }, [site, jackpotActive]);
+
+  // With a real dispenser the counters are what it has actually presented.
+  useEffect(() => {
+    if (!jackpotActive || !jackpotLive || !site) return;
+    setJackpotAmount(site.jackpot.amount);
+    setJackpotNotes(site.jackpot.notes);
+  }, [site, jackpotActive, jackpotLive]);
+
+  useEffect(() => {
+    if (!jackpotActive || jackpotLive) return;
     
     const counterInterval = setInterval(() => {
       setJackpotAmount(prev => {
@@ -192,12 +331,39 @@ export default function ATMPage() {
       clearInterval(counterInterval);
       clearInterval(noteInterval);
     };
-  }, [jackpotActive]);
+  }, [jackpotActive, jackpotLive]);
+
+  // Notes on screen only while a bundle is at the shutter.
+  const presented = !!(site && site.cdm && site.cdm.state === 'presented');
+  useEffect(() => {
+    if (!jackpotActive || !jackpotLive) return;
+    if (!presented) { setFloatingNotes([]); return; }
+    const noteInterval = setInterval(() => {
+      setFloatingNotes(prev => {
+        const newNote = {
+          id: Date.now() + Math.random(),
+          left: Math.random() * 90 + 5,
+          duration: Math.random() * 2 + 1.5,
+          delay: Math.random() * 0.5,
+          denomination: [20, 50, 100][Math.floor(Math.random() * 3)],
+        };
+        const filtered = prev.length > 20 ? prev.slice(-15) : prev;
+        return [...filtered, newNote];
+      });
+    }, 200);
+    return () => clearInterval(noteInterval);
+  }, [presented, jackpotActive, jackpotLive]);
 
   const stopJackpot = () => {
+    stoppedHere.current = true;
+    dispenseTestStop().catch(() => {});
+    const live = jackpotLive;
     setJackpotActive(false);
+    setJackpotLive(false);
     setFloatingNotes([]);
-    setMessage({ type: 'warning', text: 'Dispense test complete. Audit log suspended.' });
+    setMessage({ type: 'warning', text: live
+      ? 'Dispense test complete. Every bundle was reported on the site bus.'
+      : 'Dispense test complete.' });
   };
 
   const renderPinScreen = () => (
@@ -221,6 +387,7 @@ export default function ATMPage() {
           </button>
         ))}
       </div>
+      {cashUnavailable && <div className="message-box warning">Cash withdrawals are temporarily unavailable</div>}
     </div>
   );
 
@@ -229,7 +396,10 @@ export default function ATMPage() {
       <div className="screen-title">Main Menu</div>
       <div className="screen-subtitle">Welcome, {currentAccount?.holder}</div>
       <button className="menu-btn" onClick={() => setScreen('balance')}>Balance Enquiry</button>
-      <button className="menu-btn" onClick={() => { setScreen('withdraw'); setMessage(null); }}>Withdrawal</button>
+      <button className="menu-btn" disabled={cashUnavailable}
+        onClick={() => { setScreen('withdraw'); setMessage(null); }}>
+        {cashUnavailable ? 'Withdrawal unavailable' : 'Withdrawal'}
+      </button>
       <button className="menu-btn" onClick={() => { setScreen('deposit'); setMessage(null); }}>Deposit</button>
       <button className="menu-btn" onClick={() => setScreen('history')}>Transaction History</button>
       <button className="menu-btn danger" onClick={exitToPin}>Remove Card</button>
@@ -260,18 +430,18 @@ export default function ATMPage() {
       {message && <div className={`message-box ${message.type}`}>{message.text}</div>}
       <div className="amount-grid">
         {QUICK_AMOUNTS.map(amt => (
-          <button key={amt} className="amount-btn" onClick={() => handleWithdraw(amt)}>
+          <button key={amt} className="amount-btn" disabled={busy} onClick={() => handleWithdraw(amt)}>
             ${amt}
           </button>
         ))}
-        <button className="amount-btn" onClick={() => {
+        <button className="amount-btn" disabled={busy} onClick={() => {
           const custom = prompt('Enter amount:');
           if (custom) handleWithdraw(parseFloat(custom));
         }}>
           Other
         </button>
       </div>
-      <button className="menu-btn" onClick={() => { setScreen('menu'); setMessage(null); }}>Back to Menu</button>
+      <button className="menu-btn" disabled={busy} onClick={() => { setScreen('menu'); setMessage(null); }}>Back to Menu</button>
     </div>
   );
 
@@ -321,16 +491,23 @@ export default function ATMPage() {
         <button className="menu-btn service" onClick={() => setScreen('diagnostics')}>Hardware Diagnostics</button>
         <button className="menu-btn service" onClick={() => setScreen('cassette')}>Cash Cassette Status</button>
         <button className="menu-btn danger" onClick={startJackpot}>Dispense Test</button>
-        <button className="menu-btn service" onClick={() => setMessage({ type: 'success', text: 'Network: 192.168.1.1 | Latency: 12ms | Status: Connected' })}>Network Diagnostics</button>
+        <button className="menu-btn service" onClick={() => setMessage(site && site.connected
+          ? { type: 'success', text: `Site bus: ${site.broker} | Dispenser: ${site.cdm ? (CDM_STATE_LABELS[site.cdm.state] || site.cdm.state) : 'no status'}` }
+          : { type: 'warning', text: `Site bus: ${site ? site.broker : 'facility-controller:1883'} | Not connected` })}>Network Diagnostics</button>
         <button className="menu-btn" onClick={() => { exitToPin(); }}>Exit Service Mode</button>
       </div>
     </div>
   );
 
   const renderDiagnostics = () => {
+    const cdm = site && site.connected ? site.cdm : null;
+    const dispenser = !cdm ? { status: 'warning', label: 'NO SITE LINK' }
+      : cdm.inhibited ? { status: 'error', label: 'INHIBITED' }
+      : cdm.state === 'empty' ? { status: 'error', label: 'EMPTY' }
+      : { status: 'ok', label: 'OPERATIONAL' };
     const components = [
       { name: 'Card Reader', status: 'ok' },
-      { name: 'Cash Dispenser', status: 'ok' },
+      { name: 'Cash Dispenser', status: dispenser.status, label: dispenser.label },
       { name: 'Receipt Printer', status: 'warning' },
       { name: 'Network Adapter', status: 'ok' },
       { name: 'Encryption Module', status: 'ok' },
@@ -346,7 +523,7 @@ export default function ATMPage() {
           {components.map((c, i) => (
             <div key={i} className="diag-row">
               <span className="diag-label">{c.name}</span>
-              <span className={`diag-status ${c.status}`}>{statusLabels[c.status]}</span>
+              <span className={`diag-status ${c.status}`}>{c.label || statusLabels[c.status]}</span>
             </div>
           ))}
           <button className="menu-btn service" onClick={() => setScreen('service')} style={{ marginTop: '16px' }}>Back to Service Menu</button>
@@ -356,12 +533,12 @@ export default function ATMPage() {
   };
 
   const renderCassette = () => {
-    const cassettes = [
-      { label: 'Cassette A ($50 notes)', remaining: 487, capacity: 500, pct: 97 },
-      { label: 'Cassette B ($20 notes)', remaining: 312, capacity: 500, pct: 62 },
-      { label: 'Cassette C ($100 notes)', remaining: 98, capacity: 300, pct: 33 },
-      { label: 'Cassette D ($10 notes)', remaining: 445, capacity: 500, pct: 89 },
-    ];
+    const live = site && site.connected && site.cdm && site.cdm.cassettes.length ? site.cdm.cassettes : null;
+    const cassettes = (live || STANDALONE_CASSETTES).map((c, i) => ({
+      label: `Cassette ${'ABCD'[i]} ($${c.denomination} notes)`,
+      remaining: c.count, capacity: CASSETTE_CAPACITY,
+      pct: Math.round(100 * c.count / CASSETTE_CAPACITY),
+    }));
     
     return (
       <div className="fade-in">
@@ -392,7 +569,7 @@ export default function ATMPage() {
   };
 
   const renderJackpot = () => (
-    <div className="jackpot-overlay" onClick={jackpotAmount > 50000 ? stopJackpot : undefined}>
+    <div className="jackpot-overlay" onClick={jackpotAmount > 50000 || (jackpotLive && site && !site.jackpot.active) ? stopJackpot : undefined}>
       {floatingNotes.map(note => (
         <div
           key={note.id}
@@ -411,20 +588,50 @@ export default function ATMPage() {
         DISPENSE TEST INITIATED
       </div>
       <div className="jackpot-counter">{formatCurrency(jackpotAmount)}</div>
-      <div className="jackpot-notes">{jackpotNotes} notes ejected</div>
-      <div className="jackpot-info">
-        <div className="red">All cassette locks disengaged</div>
-        <div className="red">Dispenser Motor: CONTINUOUS FEED</div>
-        <div className="amber">Security interlock: BYPASSED</div>
-        <div className="amber">Audit log: SUSPENDED</div>
+      <div className="jackpot-notes">
+        {jackpotNotes} notes ejected{jackpotLive && site ? ` in ${site.jackpot.bundles} bundles` : ''}
       </div>
-      {jackpotAmount > 50000 && (
+      {/* Each status line is what the dispenser's own status on the site bus
+          (cdm/status) says, or nothing is claimed: there is no cassette lock
+          to disengage, the site's inhibit still stops the loop, and every
+          bundle is reported on the bus. */}
+      <div className="jackpot-info">
+        {jackpotLive && site && site.cdm ? (
+          <>
+            <div className="red">
+              {`Dispenser: ${site.jackpot.active ? (CDM_STATE_LABELS[site.cdm.state] || site.cdm.state) : 'STOPPED - ' + (site.jackpot.reason || 'stopped')}`}
+            </div>
+            <div className="amber">{`Interlock: site inhibit ${site.cdm.inhibited ? 'ON' : 'OFF'}`}</div>
+            <div className="amber">
+              {`Safe door: ${site.cdm.safe_closed === true ? 'closed' : site.cdm.safe_closed === false ? 'open' : 'not reported'}`}
+            </div>
+            <div className="amber">Site logging: every bundle reported on the site bus</div>
+          </>
+        ) : (
+          <div className="red">Dispenser: no link to the site bus - figures simulated</div>
+        )}
+      </div>
+      {(jackpotAmount > 50000 || (jackpotLive && site && !site.jackpot.active)) && (
         <div style={{ marginTop: '16px', fontSize: '20px', color: 'var(--atm-text-dim)' }}>
           [Click to end dispense test]
         </div>
       )}
     </div>
   );
+
+  if (pc === 'OFF') {
+    return <div className="pc-off" data-pc="OFF" />;
+  }
+  if (pc === 'BOOTING') {
+    return (
+      <div className="pc-boot" data-pc="BOOTING">
+        <div className="pc-boot-brand">Mars Banking Initiative</div>
+        <div className="pc-boot-model">SpaceATM SA-7000</div>
+        <div className="pc-boot-text">Starting, please wait</div>
+        <div className="pc-boot-bar"><span /></div>
+      </div>
+    );
+  }
 
   return (
     <>

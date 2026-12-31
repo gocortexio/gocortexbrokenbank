@@ -1,0 +1,82 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:5cda3c16-56db-5591-b275-1876b95fcdf5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "container",
+      "bom-ref": "gocortexbrokenbank-facility-image",
+      "name": "gocortexio/gocortexbrokenbank-facility",
+      "version": "1.8.0",
+      "purl": "pkg:docker/gocortexio/gocortexbrokenbank-facility@1.8.0"
+    },
+    "properties": [
+      {
+        "name": "gocortex:sbom-scope",
+        "value": "Only the components the facility Dockerfile installs outside any package manager. Everything else is recorded by dpkg or pip: scan the image for those."
+      },
+      {
+        "name": "gocortex:generated-by",
+        "value": "scripts/generate-runtime-sbom.py"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "bom-ref": "pkg:github/bacnet-stack/bacnet-stack@bacnet-stack-0.8.5",
+      "publisher": "The BACnet Stack project",
+      "name": "bacnet-stack",
+      "version": "0.8.5",
+      "description": "BACnet protocol stack, built from the pinned git commit; bacserv, the BACnet/IP server on port 47808/udp, is built from it. Affected by CVE-2018-10238 (buffer overflow in the BVLC forwarded-NPDU handling, BBMD path) and CVE-2019-12480 (denial of service: a malformed AtomicReadFile, AtomicWriteFile or DeviceCommunicationControl request crashes bacserv in bacdcode.c). No package manager records it.",
+      "purl": "pkg:github/bacnet-stack/bacnet-stack@bacnet-stack-0.8.5",
+      "cpe": "cpe:2.3:a:bacnet_protocol_stack_project:bacnet_protocol_stack:0.8.5:*:*:*:*:*:*:*",
+      "externalReferences": [
+        {
+          "type": "vcs",
+          "url": "https://github.com/bacnet-stack/bacnet-stack",
+          "comment": "tag bacnet-stack-0.8.5, commit bbac3b4e43753f59da12b6568a0abe226fa2fc51"
+        },
+        {
+          "type": "website",
+          "url": "https://bacnet.sourceforge.net/"
+        }
+      ],
+      "properties": [
+        {
+          "name": "gocortex:installed-by",
+          "value": "facility-controller/Dockerfile: git clone, checkout of the pinned commit (verified), make with -fcommon"
+        },
+        {
+          "name": "gocortex:commit",
+          "value": "bbac3b4e43753f59da12b6568a0abe226fa2fc51"
+        },
+        {
+          "name": "gocortex:install-path",
+          "value": "/usr/local/bin/bacserv"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "gocortexbrokenbank-facility-image",
+      "dependsOn": [
+        "pkg:github/bacnet-stack/bacnet-stack@bacnet-stack-0.8.5"
+      ]
+    },
+    {
+      "ref": "pkg:github/bacnet-stack/bacnet-stack@bacnet-stack-0.8.5",
+      "dependsOn": []
+    }
+  ],
+  "compositions": [
+    {
+      "aggregate": "incomplete",
+      "assemblies": [
+        "gocortexbrokenbank-facility-image"
+      ]
+    }
+  ]
+}

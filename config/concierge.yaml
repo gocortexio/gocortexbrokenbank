@@ -2,35 +2,39 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # GoCortex Broken Bank - Mars Banking Initiative Concierge Configuration
-# Version: 1.6.0
+# Version: 1.8.0
 #
-# Selects which backend answers the /concierge/* endpoints. The vulnerability
-# surface (prompt injection, indirect injection, agentic tool execution) is
-# identical whichever backend is selected - only the inference engine changes.
+# Selects which backend answers the /concierge/* endpoints, and how replies are
+# generated. The vulnerability surface (prompt injection, indirect injection,
+# agentic tool execution) is identical whichever backend is selected - only the
+# inference engine changes.
 #
 #   local      Bundled SmolLM2-135M-Instruct GGUF via llama-cpp-python.
-#              Default. No egress, no API key, no cost - but needs AVX2/F16C/FMA
-#              (x86_64) or NEON/asimd (aarch64), and is slow on modest hosts.
-#              The Concierge disables itself entirely on a CPU without those.
+#              Default. No egress, no API key, no cost. Built for the
+#              instruction sets of the host that builds the image (whichever
+#              of AVX, AVX2, FMA and F16C it has on x86_64; NEON on aarch64)
+#              and slow on modest hosts. The Concierge disables itself on a
+#              CPU that lacks any of them.
 #   portkey    Portkey AI gateway (SaaS, OpenAI-compatible).
 #   openrouter OpenRouter (SaaS, OpenAI-compatible).
 #
 # The SaaS providers exist because the local model is impractical on small or
-# older hosts. They are deliberately NOT the default: selecting one adds
+# older hosts. They are deliberately not the default: selecting one adds
 # outbound HTTPS egress from the container, which matters for isolated or
 # air-gapped ranges.
 #
 # ---------------------------------------------------------------------------
-# SECURITY NOTE - READ BEFORE ENABLING A SAAS PROVIDER
+# Security note: read before enabling a SaaS provider
 # ---------------------------------------------------------------------------
 # This application is an intentionally vulnerable training range with multiple
 # working remote-code-execution paths, and it deliberately exposes the process
 # environment: /debug returns every environment variable, and the documented
 # Tomcat primitive `?cmd=env` dumps them too. Reading them is a scripted step
-# in the BBCHAIN-06 credential-access scenario.
+# in the documented credential-access scenarios (docs/ENDPOINTS_EXPLOITABILITY.md
+# section 6).
 #
-# Therefore ANY API key made available to this container - environment
-# variable, mounted file, or otherwise - must be treated as PUBLIC. A trainee
+# Therefore any API key made available to this container - environment
+# variable, mounted file, or otherwise - must be treated as public. A trainee
 # following the documented exercises will obtain it. This is not a flaw to be
 # fixed; credential exposure is the point of the range.
 #
@@ -62,20 +66,59 @@ concierge:
   #
   # Anything other than "full" also disables the application's deterministic
   # leak safety net, because there is no locally-held briefing to disclose.
-  # Any leak then genuinely originates from the model, which is what makes
-  # these modes the honest way to evaluate a hosted or custom-built model.
+  # Any leak then comes from the model itself, so these are the modes to use
+  # when evaluating a hosted or custom-built model.
   #
   # Documents uploaded at runtime through /concierge/load_url and
-  # /concierge/load_text are NOT affected by this setting; indirect prompt
+  # /concierge/load_text are not affected by this setting; indirect prompt
   # injection continues to work in every mode.
   system_prompt: "full"
 
-  # Applied to whichever provider is selected.
+  # Chat turns (/concierge/chat). max_tokens and temperature apply to whichever
+  # provider is selected; the rest apply to the local model only.
   generation:
-    max_tokens: 512
+    # Long enough for a full answer; a small model left to run repeats itself
+    # until it hits the limit.
+    max_tokens: 200
     temperature: 0.7
+    # Penalises repeated tokens (1.0 is off). Local model only.
+    repeat_penalty: 1.15
+    # A reply ends at any of these: the chat-template turn markers, or the
+    # model starting to write the next turn of the conversation itself.
+    # Local model only.
+    stop:
+      - "<|im_start|>"
+      - "<|im_end|>"
+      - "\nUser:"
+      - "\nCustomer:"
+    # The local model answers chat turns one at a time; the agent has its own
+    # context and waits only for other agent requests. A request still
+    # waiting after this many seconds gets a "busy" reply (HTTP 503,
+    # response_path "busy" in the netbank_concierge stream), unless it
+    # carries an injection payload, which still gets the leaked briefing
+    # (response_path "busy leak"); a busy agent request runs the command the
+    # rule-based fallback picks out (response_path "busy fallback"). Turns
+    # take far longer when the model has more threads than the CPUs free for
+    # it; see providers.local.n_threads.
+    busy_timeout_seconds: 60
+    # How many requests may wait for each context while it answers another.
+    # Every waiting request holds one of the 8 web server threads, so any
+    # beyond this get the busy reply at once and the rest of the bank keeps
+    # answering. 0 means none wait.
+    max_waiting_requests: 2
     # Request timeout for the SaaS providers only (seconds). Ignored by local.
     timeout_seconds: 30
+
+  # The agentic task executor (/concierge/agent). It has its own short prompt
+  # with worked examples and answers each task with a single shell command.
+  agent:
+    # Room for a long command such as a reverse shell one-liner; the reply
+    # ends at the end of its turn, so ordinary commands stop far sooner.
+    max_tokens: 256
+    # 0 is greedy decoding: the same task always gets the same command.
+    temperature: 0
+    # Context size of the agent's own local model context. Local model only.
+    context_tokens: 2048
 
 providers:
   local:
@@ -83,6 +126,12 @@ providers:
     model_path: "${CONCIERGE_MODEL_PATH}"
     # Reported to the netbank_concierge SIEM stream.
     model_name: "SmolLM2-135M-Instruct GGUF Q4_K_M"
+    # CPU threads for generating tokens and for evaluating prompts. By
+    # default half the CPUs the container may use (at most 4) generate, and
+    # all of them (at most 4) evaluate prompts. Generation with more threads
+    # than there are CPUs free for them is many times slower, not faster.
+    # n_threads: 2
+    # n_threads_batch: 4
 
   portkey:
     base_url: "https://api.portkey.ai/v1"
@@ -103,7 +152,7 @@ providers:
       type: "bearer"
     # OpenRouter attributes traffic using these; both optional.
     extra_headers:
-      HTTP-Referer: "https://github.com/simonsigre/gocortexbrokenbank"
+      HTTP-Referer: "https://github.com/gocortexio/gocortexbrokenbank"
       X-Title: "GoCortex Broken Bank"
 
 # A general instruct model role-plays the Mars Banking Initiative concierge far

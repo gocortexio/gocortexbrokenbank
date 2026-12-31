@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # GoCortex Broken Bank - Source Network Table for Authentication Events
-# Version: 1.7.0
+# Version: 1.8.0
 #
 # The netbank_auth stream used to pick a country at random, independent of
 # the source IP, so XSIAM's own IP enrichment contradicted the event and any

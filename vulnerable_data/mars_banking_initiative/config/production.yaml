@@ -16,16 +16,16 @@ project:
 organisations:
   primary:
     name: "GoCortex IO Ltd"
-    domain: "gocortex.io"
-    contact: "eleanor.blackwood@gocortex.io"
+    domain: "marsbank.example"
+    contact: "eleanor.blackwood@marsbank.example"
   partner:
     name: "SimonSigre.com Pty Ltd"
-    domain: "simonsigre.com"
-    contact: "simon@simonsigre.com"
+    domain: "simonsigre.example"
+    contact: "simon@simonsigre.example"
 
 database:
   primary:
-    host: "mars-db-primary.internal.gocortex.io"
+    host: "mars-db-primary.internal.marsbank.example"
     port: 5432
     database: "ares_production"
     username: "ares_prod_admin"
@@ -34,7 +34,7 @@ database:
     pool_size: 100
   
   replica:
-    host: "mars-db-replica.internal.gocortex.io"
+    host: "mars-db-replica.internal.marsbank.example"
     port: 5432
     database: "ares_production"
     username: "ares_prod_readonly"
@@ -110,9 +110,9 @@ communication:
     channel: "#mars-banking-alerts"
   
   email:
-    smtp_host: "smtp.gocortex.io"
+    smtp_host: "smtp.marsbank.example"
     smtp_port: 587
-    username: "alerts@gocortex.io"
+    username: "alerts@marsbank.example"
     password: "Em@1l_Al3rts_P@ss_2028!"
 
 internal_notes:

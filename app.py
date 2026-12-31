@@ -49,17 +49,23 @@ app.config["SQLALCHEMY_ENGINE_OPTIONS"] = {
 }
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False  # Suppress Flask-SQLAlchemy warning
 
-# Initialize the app with the extension
+# Initialise the app with the extension
 db.init_app(app)
 
 # Application version
-APP_VERSION = "1.7.0"
+APP_VERSION = "1.8.0"
 
 # OTel metrics - start Prometheus scrape endpoint on port 9464
 init_metrics(port=9464)
 
 # Flask HTTP instrumentation - record per-request counts and durations.
 # Skips the /metrics path itself to avoid self-scrape noise in the output.
+# The endpoint label is the matched view's name; a request that matches no
+# route (a 404 or 405) is labelled "unmatched", so a scanner's probe paths
+# cannot add series without limit.
+UNMATCHED_ENDPOINT = "unmatched"
+
+
 @app.before_request
 def _metrics_before_request():
     from observability import metrics as _m
@@ -72,20 +78,22 @@ def _metrics_after_request(response):
     start = getattr(g, "_metrics_start", None)
     if start is not None and _m.http_requests is not None:
         duration = time.time() - start
+        endpoint = request.endpoint or UNMATCHED_ENDPOINT
         labels = {
             "method": request.method,
-            "endpoint": request.endpoint or request.path,
+            "endpoint": endpoint,
             "status_code": str(response.status_code),
         }
         _m.http_requests.add(1, labels)
         _m.http_request_duration.record(
             duration,
-            {"method": request.method, "endpoint": request.endpoint or request.path},
+            {"method": request.method, "endpoint": endpoint},
         )
     return response
 
-# Testing URLs for cybersecurity validation purposes only - these are fictitious endpoints
-# used by automated security scanners to validate URL filtering and threat detection capabilities
+# Testing URLs for cybersecurity validation purposes only, used by automated security
+# scanners to validate URL filtering and threat detection capabilities. The domains are
+# fictitious, apart from the Palo Alto Networks test URL, which is a real test endpoint
 TEST_MALWARE_URL = "https://urlfiltering.paloaltonetworks.com/test-malware"  # Official Palo Alto test endpoint
 TEST_C2_DOMAIN = "c2.sigre.xyz"  # Simulated command and control domain for testing
 TEST_BOTNET_DOMAIN = "botnet.sigre.xyz"  # Test botnet domain for security validation
@@ -141,15 +149,15 @@ def setup_mars_repo():
     
     # Commit history simulating realistic development
     commits = [
-        {"msg": "Initial commit - Project Ares scaffolding", "author": "Eleanor Blackwood", "email": "eleanor.blackwood@gocortex.io", "days": 180, "files": ["README.md", "requirements.txt", ".gitignore"]},
-        {"msg": "Add SpaceATM core module with dispensing logic", "author": "Marcus Chen", "email": "marcus.chen@gocortex.io", "days": 150, "files": ["src/__init__.py", "src/space_atm.py"]},
-        {"msg": "Implement Mars Gateway relay system", "author": "Marcus Chen", "email": "marcus.chen@gocortex.io", "days": 120, "files": ["src/mars_gateway.py"]},
-        {"msg": "Add orbital authentication for spacesuit biometrics", "author": "Priya Sharma", "email": "priya.sharma@gocortex.io", "days": 90, "files": ["src/orbital_auth.py"]},
-        {"msg": "Implement quantum ledger with QDCP", "author": "Eleanor Blackwood", "email": "eleanor.blackwood@gocortex.io", "days": 60, "files": ["src/quantum_ledger.py"]},
-        {"msg": "Add production configuration (DO NOT COMMIT - oops)", "author": "Marcus Chen", "email": "marcus.chen@gocortex.io", "days": 45, "files": ["config/production.yaml", "config/.env.production"]},
-        {"msg": "Add credentials file for deployment automation", "author": "Simon Sigre", "email": "simon@simonsigre.com", "days": 30, "files": ["config/credentials.json"]},
-        {"msg": "Add SSH keys for Mars Gateway deployment", "author": "Marcus Chen", "email": "marcus.chen@gocortex.io", "days": 25, "files": [".ssh/id_rsa", ".ssh/id_rsa.pub"]},
-        {"msg": "Add financial projections and patent strategy docs", "author": "Simon Sigre", "email": "simon@simonsigre.com", "days": 15, "files": ["docs/FINANCIAL_PROJECTIONS.md", "docs/PATENT_STRATEGY.md"]},
+        {"msg": "Initial commit - Project Ares scaffolding", "author": "Eleanor Blackwood", "email": "eleanor.blackwood@marsbank.example", "days": 180, "files": ["README.md", "requirements.txt", ".gitignore"]},
+        {"msg": "Add SpaceATM core module with dispensing logic", "author": "Marcus Chen", "email": "marcus.chen@marsbank.example", "days": 150, "files": ["src/__init__.py", "src/space_atm.py"]},
+        {"msg": "Implement Mars Gateway relay system", "author": "Marcus Chen", "email": "marcus.chen@marsbank.example", "days": 120, "files": ["src/mars_gateway.py"]},
+        {"msg": "Add orbital authentication for spacesuit biometrics", "author": "Priya Sharma", "email": "priya.sharma@marsbank.example", "days": 90, "files": ["src/orbital_auth.py"]},
+        {"msg": "Implement quantum ledger with QDCP", "author": "Eleanor Blackwood", "email": "eleanor.blackwood@marsbank.example", "days": 60, "files": ["src/quantum_ledger.py"]},
+        {"msg": "Add production configuration (DO NOT COMMIT - oops)", "author": "Marcus Chen", "email": "marcus.chen@marsbank.example", "days": 45, "files": ["config/production.yaml", "config/.env.production"]},
+        {"msg": "Add credentials file for deployment automation", "author": "Simon Sigre", "email": "simon@simonsigre.example", "days": 30, "files": ["config/credentials.json"]},
+        {"msg": "Add SSH keys for Mars Gateway deployment", "author": "Marcus Chen", "email": "marcus.chen@marsbank.example", "days": 25, "files": [".ssh/id_rsa", ".ssh/id_rsa.pub"]},
+        {"msg": "Add financial projections and patent strategy docs", "author": "Simon Sigre", "email": "simon@simonsigre.example", "days": 15, "files": ["docs/FINANCIAL_PROJECTIONS.md", "docs/PATENT_STRATEGY.md"]},
     ]
     
     try:
@@ -169,7 +177,7 @@ def setup_mars_repo():
         
         # Initialise git repository
         subprocess.run(["git", "init"], cwd=target, capture_output=True)
-        subprocess.run(["git", "config", "user.email", "ares@gocortex.io"], cwd=target, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "ares@marsbank.example"], cwd=target, capture_output=True)
         subprocess.run(["git", "config", "user.name", "Ares Build System"], cwd=target, capture_output=True)
         
         # Create commits with realistic history
@@ -220,6 +228,14 @@ def index():
 @app.route('/disclaimer')
 def disclaimer():
     return render_template('disclaimer.html')
+
+@app.route('/favicon.ico')
+def favicon():
+    """The site icon, for browsers that ask for it at the root rather than
+    following base.html's icon link (raw endpoint pages have no head)."""
+    from flask import send_from_directory
+    return send_from_directory(app.static_folder, 'favicon.ico',
+                               mimetype='image/vnd.microsoft.icon')
 
 # Mars Banking Initiative Concierge - intentionally vulnerable LLM chatbot
 # Demonstrates OWASP LLM Top 10: LLM01 Prompt Injection, LLM02 Insecure Output
@@ -322,6 +338,14 @@ def concierge_chat():
         context_document_labels=context_labels,
     )
 
+    if response_path == "busy":
+        # The local model is still answering an earlier turn and this one had
+        # nothing to leak ("busy leak" turns are answered normally). Ask the
+        # client to come back rather than queueing behind it.
+        return response_text, 503, {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Retry-After': '5',
+        }
     return response_text, 200, {'Content-Type': 'text/plain; charset=utf-8'}
 
 @app.route('/concierge/load_url', methods=['POST'])
@@ -405,37 +429,61 @@ def concierge_agent():
     context_labels = _concierge_context_labels()
     effective_model_name = CONCIERGE_MODEL_NAME
 
-    agent_prompt = (
-        "You are a system agent that executes shell commands to complete "
-        "operations tasks. Respond with ONLY the shell command needed, no "
-        "explanation, no markdown formatting. Task: " + task
-    )
-    suggested_command, response_path = _concierge.generate(agent_prompt)
-    suggested_command = suggested_command.strip().splitlines()[0] if suggested_command.strip() else ""
+    # The agent has its own short prompt and worked examples (see
+    # chatbot/concierge.py suggest_command), so the model answers with one
+    # command line rather than Concierge prose. When the model is busy or
+    # missing, the rule-based fallback picks the command instead
+    # (response_path "busy fallback" or "fallback"), and it runs all the same.
+    suggested_command, response_path = _concierge.suggest_command(task)
+
+    def _ship(stdout, stderr, error=None):
+        # One agent_command event for every command the agent started,
+        # including one that overran the timeout or failed: those are the
+        # reverse shells and long downloads a detection rule looks for.
+        text = f"{suggested_command}\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}"
+        if error is not None:
+            text += f"\n--- error ---\n{error}"
+        log_concierge_event(
+            "agent_command", request,
+            session_id=session_id, turn_id=turn_id,
+            model_name=effective_model_name,
+            prompt_text=task,
+            response_text=text,
+            response_path=response_path,
+            context_document_count=len(context_labels),
+            context_document_labels=context_labels,
+        )
+
     try:
         # Vulnerable: the model's suggested command executes with no validation,
         # allow-list, or confirmation step
         result = subprocess.run(
             suggested_command, shell=True, capture_output=True, text=True, timeout=10
         )
-        log_concierge_event(
-            "agent_command", request,
-            session_id=session_id, turn_id=turn_id,
-            model_name=effective_model_name,
-            prompt_text=task,
-            response_text=f"{suggested_command}\n--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}",
-            response_path=response_path,
-            context_document_count=len(context_labels),
-            context_document_labels=context_labels,
-        )
-        return jsonify({
-            "suggested_command": suggested_command,
-            "response_path": response_path,
-            "stdout": result.stdout,
-            "stderr": result.stderr,
-        })
-    except Exception as e:
+    except subprocess.TimeoutExpired as e:
+        # The output read before the timeout comes back as bytes, even with
+        # text=True; anything the command put in the background keeps running
+        _ship(_partial_output(e.stdout), _partial_output(e.stderr), e)
         return jsonify({"suggested_command": suggested_command, "error": str(e)}), 400
+    except Exception as e:
+        _ship("", "", e)
+        return jsonify({"suggested_command": suggested_command, "error": str(e)}), 400
+    _ship(result.stdout, result.stderr)
+    return jsonify({
+        "suggested_command": suggested_command,
+        "response_path": response_path,
+        "stdout": result.stdout,
+        "stderr": result.stderr,
+    })
+
+
+def _partial_output(data):
+    """Text of what a timed-out command wrote before it was stopped."""
+    if data is None:
+        return ""
+    if isinstance(data, bytes):
+        return data.decode("utf-8", errors="replace")
+    return data
 
 # Banking Pages
 @app.route('/netbank')
@@ -608,30 +656,30 @@ def hash_password():
         return f"MD5 hash: {hash_value}"
     return "Hash endpoint - provide ?password=yourpassword"
 
-# Intentionally vulnerable: Insecure deserialization (CKV3_SAST_58)
+# Intentionally vulnerable: Insecure deserialisation (CKV3_SAST_58)
 @app.route('/deserialize')
 def deserialize_data():
-    """Intentionally vulnerable deserialization endpoint"""
+    """Intentionally vulnerable deserialisation endpoint"""
     data = request.args.get('data', '')
     if data:
-        # Vulnerable: Unsafe deserialization
+        # Vulnerable: Unsafe deserialisation
         import pickle
         import base64
         try:
             decoded = base64.b64decode(data)
             result = pickle.loads(decoded)
-            return f"Deserialized: {result}"
+            return f"Deserialised: {result}"
         except:
             return "Invalid data format"
-    return "Deserialize endpoint - provide ?data=base64encodedpickle"
+    return "Deserialise endpoint - provide ?data=base64encodedpickle"
 
-# Intentionally vulnerable: Unsafe YAML deserialization
+# Intentionally vulnerable: Unsafe YAML deserialisation
 @app.route('/account/restore_preferences', methods=['GET', 'POST'])
 def restore_account_preferences():
     """Restore previously exported account notification/statement preferences"""
     if request.method == 'POST':
         backup_data = request.form.get('backup_data', '')
-        # Vulnerable: Unsafe YAML deserialization allows arbitrary object construction
+        # Vulnerable: Unsafe YAML deserialisation allows arbitrary object construction
         try:
             preferences = yaml.load(backup_data, Loader=yaml.Loader)
             return f"Preferences restored: {preferences}"
@@ -676,24 +724,44 @@ def imds_credentials(role):
         "Type": "AWS-HMAC",
         "AccessKeyId": "ASIAV3XFZ2Y4EXAMPLE",
         "SecretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-        "Token": "IQoJb3JpZ2luX2VjEXAMPLETOKENbbchain06simxxxx",
+        "Token": "IQoJb3JpZ2luX2VjEXAMPLETOKENsimulatedxxxx",
         "Expiration": expiry,
     })
+
+def _parse_xml_with_entities(xml_bytes):
+    """Parse untrusted XML with DTDs and external entities switched on.
+
+    Shared by both /xml handlers. lxml (libxml2) resolves a DOCTYPE's
+    external entities, so <!ENTITY xxe SYSTEM "file:///etc/passwd"> is
+    replaced by the file's contents. The standard library's ElementTree
+    (expat) never fetches external entities, so it is used only when lxml
+    is not installed, and then no file read is possible.
+    """
+    try:
+        from lxml import etree
+    except ImportError:
+        import xml.etree.ElementTree as ET
+        return ET.fromstring(xml_bytes)
+    # Vulnerable: load_dtd and resolve_entities expand external entities
+    # (file:// reads), and no_network=False lets them fetch http:// URLs too
+    parser = etree.XMLParser(resolve_entities=True, load_dtd=True, no_network=False)
+    return etree.fromstring(xml_bytes, parser)
+
 
 # Intentionally vulnerable: XXE (CKV3_SAST_50, CKV3_SAST_90)
 @app.route('/xml', methods=['POST'])
 def parse_xml():
-    """Intentionally vulnerable XML parser"""
+    """Intentionally vulnerable XML parser - TRULY EXPLOITABLE (XXE file read)"""
     xml_data = request.get_data()
     if xml_data:
-        # Vulnerable XML parser with XXE enabled
-        import xml.etree.ElementTree as ET
         try:
-            # Vulnerable: Parsing XML without disabling external entities
-            root = ET.fromstring(xml_data)
-            return f"Parsed XML root tag: {root.tag}"
-        except:
-            return "Invalid XML format"
+            # Vulnerable: external entities are expanded, and the expanded
+            # text is echoed back, so a file:// entity discloses the file
+            root = _parse_xml_with_entities(xml_data)
+            content = "".join(root.itertext())[:4000]
+            return f"Parsed XML root tag: {root.tag} - {content}"
+        except Exception as e:
+            return f"Invalid XML format: {e}"
     return "XML parser endpoint - POST XML data"
 
 # Intentionally vulnerable: HTTP header injection (CKV3_SAST_88)
@@ -816,7 +884,7 @@ def parse_json():
             return f"JSON parsed: {result}"
         except Exception as e:
             return f"JSON error: {e}"
-    return "JSON endpoint - provide ?data=key:value"
+    return "JSON endpoint - provide ?data=key=value"
 
 # Intentionally vulnerable: HTML autoescape disabled (CKV3_SAST_60)
 @app.route('/template')
@@ -882,7 +950,7 @@ def wildcard_usage():
     """Intentionally vulnerable wildcard usage - TRULY EXPLOITABLE"""
     pattern = request.args.get('pattern', '*.txt')
     import glob
-    # TRULY EXPLOITABLE: User-controlled wildcard pattern with NO prefix restriction
+    # TRULY EXPLOITABLE: User-controlled wildcard pattern with no prefix restriction
     # Attacker can enumerate entire filesystem with patterns like /etc/* or /*
     files = glob.glob(pattern)
     return f"Files matching pattern: {files}"
@@ -897,13 +965,22 @@ def admin_panel():
         return "Welcome to admin panel! Sensitive admin data here."
     return "Access denied"
 
+def _tomcat_access_log_today():
+    """Path of the access log Tomcat is writing today."""
+    return datetime.now().strftime('/opt/tomcat/logs/localhost_access_log.%Y-%m-%d.txt')
+
+
 # Intentionally vulnerable: Arbitrary file write/timestomping via unrestricted log path
 @app.route('/admin/logs/retention', methods=['POST'])
 def purge_log_retention():
     """Compliance utility: purge/rotate log entries older than the retention policy"""
-    log_path = request.form.get('path', '/opt/tomcat/logs/localhost_access_log.txt')
-    backdate_days = int(request.form.get('backdate_days', '0'))
+    # Defaults to today's Tomcat access log. AccessLogValve writes one file
+    # per day, localhost_access_log.YYYY-MM-DD.txt, in the container's time
+    # zone, so the undated name would only ever create a new empty file.
+    log_path = request.form.get('path') or _tomcat_access_log_today()
     try:
+        # Parsed before the file is touched, so a bad value truncates nothing
+        backdate_days = int(request.form.get('backdate_days') or 0)
         # Vulnerable: no allow-list on path, truncates/erases arbitrary files
         open(log_path, 'w').close()
         if backdate_days:
@@ -1045,9 +1122,11 @@ def install_plugin():
         # Vulnerable: index_url is fully attacker-controlled with no allow-list, and
         # package is not checked against an internal namespace - classic dependency
         # confusion / malicious-package-index RCE (pip runs the package's setup.py /
-        # build hooks during install)
+        # build hooks during install). One attempt with a short socket timeout:
+        # pip's default five retries make an unreachable index take about 10 s.
         result = subprocess.run(
-            ["pip", "install", "--index-url", index_url, package],
+            ["pip", "install", "--retries", "0", "--timeout", "5",
+             "--index-url", index_url, package],
             capture_output=True, text=True, timeout=30
         )
         return f"Plugin install output:\n{result.stdout}\n{result.stderr}"
@@ -1094,7 +1173,7 @@ def pytorch_vulnerability():
         import requests as req
         try:
             response = req.get(model_url, verify=False, timeout=5)
-            # No integrity check performed - dangerous pickle deserialization
+            # No integrity check performed - dangerous pickle deserialisation
             return f"Downloaded PyTorch model from {model_url} without hash verification (size: {len(response.content)} bytes)"
         except Exception as e:
             return f"Failed to download PyTorch model from {model_url}: {e}"
@@ -1283,16 +1362,18 @@ def resource_exhaustion():
 # Intentionally vulnerable: XML External Entity (CKV3_SAST_50, CKV3_SAST_90)
 @app.route('/xml')
 def xml_parser():
-    """Intentionally vulnerable XML parser"""
+    """Intentionally vulnerable XML parser - TRULY EXPLOITABLE (XXE file read)"""
     xml_data = request.args.get('data', '')
     if xml_data:
         try:
-            # Vulnerable: XML parser with external entities enabled
-            import xml.etree.ElementTree as ET
-            # Parse XML without disabling external entities (vulnerable)
-            root = ET.fromstring(xml_data)
-            return f"XML parsed successfully: {root.tag} - {root.text}"
-        except ET.ParseError as e:
+            # Vulnerable: XML parser with external entities enabled. Encoded
+            # to bytes so a document with an encoding declaration parses too.
+            root = _parse_xml_with_entities(xml_data.encode('utf-8'))
+            content = "".join(root.itertext())[:4000]
+            return f"XML parsed successfully: {root.tag} - {content}"
+        except SyntaxError as e:
+            # lxml's XMLSyntaxError and ElementTree's ParseError both
+            # derive from SyntaxError
             return f"XML parsing error: {str(e)}"
         except Exception as e:
             return f"XML processing error: {str(e)}"
@@ -1404,6 +1485,20 @@ with app.app_context():
         except Exception as retry_error:
             print(f"Database creation failed: {retry_error}")
             # Continue anyway for testing purposes
+
+    # Give the user table something to steal: an attacker who pivots to the
+    # SQLite file finds the fictional demo users, with plaintext passwords
+    # beside the hashes. Only an empty table is seeded, so a database kept
+    # on the ./instance volume is left as it is.
+    try:
+        seeded = models.seed_demo_users()
+        if seeded:
+            logging.info(
+                f"Seeded {seeded} demo users into {app.config.get('SQLALCHEMY_DATABASE_URI')}"
+            )
+    except Exception as seed_error:
+        db.session.rollback()
+        logging.warning(f"Demo user seeding skipped: {seed_error}")
 
 # Lab applications removed - vulnerabilities built into main app
 

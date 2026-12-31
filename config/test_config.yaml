@@ -1,9 +1,12 @@
 # GoCortex Broken Bank - Security Testing Configuration
 # WARNING: This file contains test URLs for cybersecurity validation purposes only
-# These are fictitious domains used by automated security scanners to validate threat detection
+# The domains are fictitious, apart from the Palo Alto Networks test URL, and are
+# used by automated security scanners to validate threat detection
 
-# Testing URLs for security scanning validation - these domains are entirely fictitious
-# and are utilised solely for validating URL filtering and threat detection capabilities
+# Testing URLs for security scanning validation. Apart from the Palo Alto Networks
+# test URL (a real endpoint that URL filtering classifies as malware), the domains
+# are fictitious and are used solely for validating URL filtering and threat
+# detection capabilities
 test_threat_domains:
   malware_test:
     url: "https://urlfiltering.paloaltonetworks.com/test-malware"
@@ -40,7 +43,8 @@ threat_categories:
 
 # Security testing notice
 disclaimer: |
-  IMPORTANT: All URLs and domains listed in this configuration are fictitious
-  and intended solely for automated security testing. They are not real threats
+  IMPORTANT: The URLs and domains listed in this configuration are fictitious,
+  apart from the Palo Alto Networks test URL, and are intended solely for
+  automated security testing. They are not real threats
   and should only be used in controlled testing environments for validating
   cybersecurity tools and URL filtering capabilities.

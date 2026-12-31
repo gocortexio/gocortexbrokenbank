@@ -2,18 +2,59 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # GoCortex Broken Bank - OTel Poll-Based Metrics
-# Version: 1.7.0
+# Version: 1.8.0
 #
 # Exposes a Prometheus scrape endpoint on port 9464 (OTel default).
 # No tracing. No push exporters. Collector polls this endpoint.
 
 import logging
+import sys
+import threading
+from socketserver import ThreadingMixIn
+from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 import prometheus_client
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.sdk.metrics import MeterProvider
 
 _initialized = False
+
+# A client that goes away mid-request (a port scanner's connect probe, a
+# scraper that times out) is ordinary on this port, not an error.
+_CLIENT_GONE = (ConnectionResetError, BrokenPipeError, ConnectionAbortedError)
+
+
+class _QuietHandler(WSGIRequestHandler):
+    """Logs no access line per scrape."""
+
+    def log_message(self, format, *args):
+        pass
+
+
+class _ScrapeServer(ThreadingMixIn, WSGIServer):
+    """prometheus_client's threaded WSGI server, without a traceback on
+    stdout for every connection a client resets.
+
+    WSGIServer (an http.server.HTTPServer) binds with SO_REUSEADDR, so the
+    port is reclaimed at once when gunicorn restarts its worker.
+    """
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        if isinstance(sys.exc_info()[1], _CLIENT_GONE):
+            return
+        super().handle_error(request, client_address)
+
+
+def start_scrape_server(port, addr="0.0.0.0", registry=prometheus_client.REGISTRY):
+    """Serve the Prometheus text format for registry on addr:port, with no
+    authentication, from a daemon thread. Returns the server."""
+    httpd = make_server(addr, port, prometheus_client.make_wsgi_app(registry),
+                        _ScrapeServer, handler_class=_QuietHandler)
+    threading.Thread(target=httpd.serve_forever, name="metrics-scrape",
+                     daemon=True).start()
+    return httpd
 
 # Instrument handles - imported by instrumented modules
 auth_events = None
@@ -41,7 +82,7 @@ def init_metrics(port=9464):
 
     reader = PrometheusMetricReader()
     provider = MeterProvider(metric_readers=[reader])
-    meter = provider.get_meter("brokenbank", "1.7.0")
+    meter = provider.get_meter("brokenbank", "1.8.0")
 
     # Auth traffic generator counters
     auth_events = meter.create_counter(
@@ -83,10 +124,10 @@ def init_metrics(port=9464):
     )
 
     # Start the Prometheus scrape endpoint on the dedicated port.
-    # Using SO_REUSEADDR so the port is reclaimed immediately on gunicorn
-    # --reload worker restarts without a bind error.
+    # SO_REUSEADDR (see _ScrapeServer) reclaims the port immediately on
+    # gunicorn --reload worker restarts without a bind error.
     try:
-        prometheus_client.start_http_server(port)
+        start_scrape_server(port)
         logging.info("OTel metrics scrape endpoint listening on port %d", port)
     except OSError as exc:
         logging.warning(

@@ -28,7 +28,7 @@ cryptography==39.0.0
 requests==2.25.1
 urllib3==1.26.5
 
-# Serialization vulnerabilities
+# Serialisation vulnerabilities
 PyYAML==6.0
 
 # LDAP injection vulnerabilities
@@ -54,8 +54,14 @@ Pillow==8.1.0
 # Local LLM runtime for the Mars Banking Initiative Concierge (installed in container)
 llama-cpp-python==0.3.5
 
-# === SCA scanner only - NOT installed in container; listed for SCA CVE coverage ===
+# === SCA scanner only - these versions are not installed in the container; they
+# are listed for SCA CVE coverage. Some of the packages are present at other
+# versions: numpy (a dependency of llama-cpp-python), pip, setuptools and wheel,
+# and lxml (see below). ===
 psycopg2-binary==2.9.6
+# lxml 4.6.3 does not build on Python 3.11, so this pin is for scanners only.
+# The container installs lxml 4.9.0, the oldest release that builds there,
+# for the /xml handlers (see the Dockerfile).
 lxml==4.6.3
 paramiko==2.7.2
 pycrypto==2.6.1
@@ -80,7 +86,7 @@ defusedxml==0.6.0
 # Template injection vulnerabilities
 tornado==6.1
 
-# Insecure deserialization
+# Insecure deserialisation
 pickle-mixin==1.0.2
 
 # Weak random number generation
@@ -104,9 +110,9 @@ hashlib-compat==1.0.1
 # Runtime dependency for authentication traffic generator
 faker==18.13.0
 
-# PyGremlinBox varied license packages for license compliance testing
+# PyGremlinBox varied licence packages for licence compliance testing
 # All 65 PyGremlinBox packages below ARE installed in the container by the
-# Dockerfile pip install block. They trigger SCA license policy alerts.
+# Dockerfile pip install block. They trigger SCA licence policy alerts.
 pygremlinbox-agpl-1-0==1.4.6
 pygremlinbox-agpl-1-0-only==1.4.6
 pygremlinbox-agpl-1-0-or-later==1.4.6

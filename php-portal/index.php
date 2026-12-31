@@ -7,7 +7,8 @@
 // This legacy portal runs on PHP 8.4.26, a version affected by PHP2Shell
 // (CVE-2026-109618 / CVE-2026-109619). The upload form drives the browser's
 // PHP_SESSION_UPLOAD_PROGRESS tracking, which is why session.upload_progress
-// is left enabled in php.ini - the same precondition the advisories describe.
+// is left enabled in php.ini - the confirmed CVE-2026-109619 path on PHP 8.4.
+// CVE-2026-109618 needs only mod_php and a finite memory_limit.
 //
 // The vulnerability itself is in the PHP runtime, not this code. This page is
 // an ordinary upload form.
@@ -55,10 +56,12 @@ session_start();
   <p class="muted">Portal build: PHP <?php echo PHP_VERSION; ?> (<?php echo php_sapi_name(); ?>)</p>
 
   <script>
-    // Poll the server for upload progress while the file is being sent.
+    // Cosmetic progress bar: it climbs on a timer to 95% while the browser
+    // sends the file. Nothing is requested from the server; the real upload
+    // progress PHP records in the session is never read here.
     const form = document.getElementById('uploadForm');
     form.addEventListener('submit', () => {
-      document.getElementById('status').textContent = 'Uploading…';
+      document.getElementById('status').textContent = 'Uploading...';
       const bar = document.getElementById('bar');
       let pct = 0;
       const t = setInterval(() => { pct = Math.min(95, pct + 7); bar.value = pct; }, 300);

@@ -1,30 +1,49 @@
 # SPDX-FileCopyrightText: GoCortexIO
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# GoCortex Broken Bank - Five Servers, Seven Port Listeners
-# Flask/Gunicorn (8888), Tomcat (9999), React/Next.js SpaceATM (7777), Live Transaction Ticker (6666),
-# PHP eStatements portal (port 8085), plus sshd (2222) and the in-process OTel Prometheus scrape (9464)
+# GoCortex Broken Bank - Five Servers, Eight Port Listeners
+# Flask/Gunicorn (8888), Tomcat (9999, and its AJP connector on 8009), React/Next.js SpaceATM (7777),
+# Live Transaction Ticker (7070), PHP eStatements portal (port 8085), plus sshd (2222) and the
+# in-process OTel Prometheus scrape (9464)
+#
+# Building either image needs BuildKit, the default builder of Docker Engine 23
+# and later and of the Compose plugin (docker compose). With the standalone
+# Compose v1 (docker-compose), set DOCKER_BUILDKIT=1 and
+# COMPOSE_DOCKER_CLI_BUILD=1 first, as deploy.sh does. To run the published
+# images instead of building, add docker-compose.images.yml (see that file).
+#
+# Plus a second container, facility-controller: the plant room and ATM enclosure
+# at the Olympus Mons branch, over Modbus/TCP (502), MQTT (1883) and BACnet/IP
+# (47808/udp), its safety controller SIS-01 over S7comm (102), and a plant
+# monitoring station (web HMI) on 8084. It bind-mounts the same ./config and
+# reads the same .env, so it ships its own netbank_facility log stream with the
+# same settings.
 services:
   gocortex-broken-bank:
     build: .
     ports:
       - "8888:8888"   # Flask/Gunicorn - Banking UI and SAST endpoints
       - "9999:8080"   # Tomcat - Java exploit endpoints and Spring4Shell
+      - "8009:8009"   # Tomcat AJP/1.3 connector, no secret - Ghostcat (CVE-2020-1938)
       - "7777:7777"    # React/Next.js - SpaceATM Terminal and CVE-2025-55182
       - "9464:9464"   # OTel metrics scrape endpoint (Prometheus format)
       - "2222:22"     # sshd - leaked deployment key / weak root password login
-      - "6666:6666"   # Live Transaction Ticker (WebSocket)
+      - "7070:7070"   # Live Transaction Ticker (WebSocket)
       - "8085:8085"   # PHP eStatements portal - Apache mod_php 8.4.26 (PHP2Shell)
     # Values below use ${VAR:-default} substitution, so Compose picks them up
     # from a .env file sitting beside this one if present, and falls back to
-    # the defaults when it is absent. Copy .env.example to .env and edit that
-    # rather than editing config/*.yaml inside a running container, whose
-    # changes are lost the moment it is recreated. .env is gitignored.
+    # the defaults when it is absent. Copy .env.example to .env and edit that.
+    # config/*.yaml is edited on the host, not inside the container, which
+    # mounts it read-only (see volumes below). .env is gitignored.
     environment:
       - SESSION_SECRET=hardcoded-docker-secret-key
-      - DATABASE_URL=sqlite:///app/instance/gocortexbrokenbank.db
+      # Four slashes: an absolute path, inside the ./instance volume below.
+      - DATABASE_URL=sqlite:////app/instance/gocortexbrokenbank.db
       - FLASK_ENV=production
       - LOCALE=${LOCALE:-en}  # Supported: en (English/Australian), kr (Korean)
+      # The SpaceATM terminal is ATM-001; its server drives the cash dispenser
+      # over the branch site bus on the facility controller.
+      - FACILITY_MQTT_HOST=${FACILITY_MQTT_HOST:-facility-controller}
       # Concierge LLM backend - see config/concierge.yaml
       - CONCIERGE_PROVIDER=${CONCIERGE_PROVIDER:-local}
       - CONCIERGE_SYSTEM_PROMPT=${CONCIERGE_SYSTEM_PROMPT:-full}
@@ -32,8 +51,22 @@ services:
       - PORTKEY_MODEL=${PORTKEY_MODEL:-}
       - OPENROUTER_API_KEY=${OPENROUTER_API_KEY:-}
       - OPENROUTER_MODEL=${OPENROUTER_MODEL:-}
+      # A different local GGUF in place of the bundled SmolLM2 model, and the
+      # name to report for it. Blank keeps the image's own model, and the name
+      # the active provider reports. The file must be inside the container:
+      # ./instance (mounted below at /app/instance) is the simplest place, for
+      # example CONCIERGE_MODEL_PATH=/app/instance/qwen2.5-0.5b-instruct-q4_k_m.gguf.
+      - CONCIERGE_MODEL_PATH=${CONCIERGE_MODEL_PATH:-}
+      - CONCIERGE_MODEL_NAME=${CONCIERGE_MODEL_NAME:-}
+      # For automated regression runs only: answers the canonical injection
+      # prompts with the leaked briefing without running the model. Unset by
+      # default.
+      - CONCIERGE_FORCE_FAST_LEAK=${CONCIERGE_FORCE_FAST_LEAK:-}
       # SIEM log shipping - see config/logging.yaml
       - LOG_SHIPPING_ENABLED=${LOG_SHIPPING_ENABLED:-false}
+      # Blank keeps log_shipping.verify_tls (verified); false accepts a
+      # self-signed test collector.
+      - LOG_SHIPPING_VERIFY_TLS=${LOG_SHIPPING_VERIFY_TLS:-}
       - LOG_ENDPOINT_TOMCAT_ACCESS=${LOG_ENDPOINT_TOMCAT_ACCESS:-}
       - LOG_AUTH_TOMCAT_ACCESS=${LOG_AUTH_TOMCAT_ACCESS:-}
       - LOG_ENDPOINT_NETBANK_APP=${LOG_ENDPOINT_NETBANK_APP:-}
@@ -44,10 +77,65 @@ services:
       - LOG_AUTH_NETBANK_AUTH=${LOG_AUTH_NETBANK_AUTH:-}
     volumes:
       - ./instance:/app/instance
-      # Bind-mounting config/ means edits survive a container rebuild or
-      # recreate. Without this, anything changed inside the container is lost
-      # when it is replaced, because the image ships its own copy. The host
-      # directory is the same one COPY put in the image, so contents match.
-      - ./config:/app/config
+      # Bind-mounting config/ means edits made on the host survive a container
+      # rebuild or recreate. Read-only, because nothing in the bank writes it
+      # and the facility reads the same files: a shell in this container
+      # cannot change the plant's config or the host's checkout. Built from
+      # source, the host directory is the one COPY put in the image; with the
+      # published images (docker-compose.images.yml), keep the checkout at the
+      # tag the images name, so the two match.
+      - ./config:/app/config:ro
+    # Every program's output goes to stdout (config/supervisord.conf). Docker's
+    # default log driver never rotates, so cap it as the facility does.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # A stop during the Concierge's start-up warm-up lets the model finish the
+    # batch of prompt tokens it is evaluating (several seconds on a small
+    # host) after the other services have stopped. Docker's default of 10
+    # seconds can run out first and end the container with SIGKILL.
+    stop_grace_period: 30s
     restart: unless-stopped
     container_name: gocortex-broken-bank
+
+  # Facility controller: OT/IoT site plant. Separate container (its own image,
+  # built from facility-controller/Dockerfile with the repository as context)
+  # so it stays small and can be scanned and deployed on its own. Every
+  # protocol is unauthenticated by design. On the default compose network the
+  # main container can reach it as "facility-controller".
+  facility-controller:
+    build:
+      context: .
+      dockerfile: facility-controller/Dockerfile
+    ports:
+      - "502:502"          # Modbus/TCP - alarm and access panel, no authentication
+      - "102:102"          # S7comm - SIS-01 safety controller, no authentication, key in REMOTE
+      - "1883:1883"        # MQTT - camera and sensor bus, anonymous, no ACLs
+      - "47808:47808/udp"  # BACnet/IP - building management (bacnet-stack 0.8.5, CVE-2018-10238)
+      - "8084:8084"        # Plant monitoring station (web HMI) - no login, no CSRF protection
+    environment:
+      - LOG_SHIPPING_ENABLED=${LOG_SHIPPING_ENABLED:-false}
+      - LOG_SHIPPING_VERIFY_TLS=${LOG_SHIPPING_VERIFY_TLS:-}
+      - LOG_ENDPOINT_NETBANK_FACILITY=${LOG_ENDPOINT_NETBANK_FACILITY:-}
+      - LOG_AUTH_NETBANK_FACILITY=${LOG_AUTH_NETBANK_FACILITY:-}
+      - FACILITY_SITE_ID=${FACILITY_SITE_ID:-}
+      - FACILITY_BMS_POLL_SECONDS=${FACILITY_BMS_POLL_SECONDS:-}
+      - FACILITY_SERVICE_VISIT_MINUTES=${FACILITY_SERVICE_VISIT_MINUTES:-}
+      # UPS-101's battery heat capacity (J/K): 150 makes the battery exercise
+      # fit a short slot. Blank keeps the shipped 450.
+      - FACILITY_BATTERY_HEAT_CAPACITY=${FACILITY_BATTERY_HEAT_CAPACITY:-}
+    volumes:
+      # The same config/ the main container mounts: logging.yaml for shipping,
+      # facility.yaml for the point map. Read-only, because nothing here writes it.
+      - ./config:/app/config:ro
+    # Every event is also written to stdout. Docker's default log driver never
+    # rotates, so a scanner hammering these ports could otherwise fill the disk.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+    container_name: gocortex-facility

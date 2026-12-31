@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: GoCortexIO
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Version: 1.7.0
+// Version: 1.8.0
 //
-// GoCortex Broken Bank - Live Transaction Ticker (WebSocket, port 6666)
+// GoCortex Broken Bank - Live Transaction Ticker (WebSocket, port 7070)
 //
 // Intentionally vulnerable:
 // - No origin validation on the handshake (no `verifyClient` option), so any
@@ -21,7 +21,9 @@
 const http = require('http');
 const WebSocket = require('ws');
 
-const PORT = process.env.TICKER_PORT || 6666;
+// 7070 rather than a port in a browser's restricted list (Chromium and
+// Firefox refuse 6665-6669, for one), so a victim's browser can reach it.
+const PORT = process.env.TICKER_PORT || 7070;
 
 const PAGE = `<!DOCTYPE html>
 <html lang="en">
@@ -90,7 +92,9 @@ const PAGE = `<!DOCTYPE html>
 <script>
   const feed = document.getElementById('feed');
   const status = document.getElementById('status');
-  const ws = new WebSocket('ws://' + location.hostname + ':6666');
+  // The socket is on the port this page came from, whatever it is published as
+  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
+    location.hostname + (location.port ? ':' + location.port : '') + '/');
   ws.onopen = () => { status.textContent = 'live'; };
   ws.onclose = () => { status.textContent = 'disconnected'; };
   ws.onmessage = (event) => {
@@ -140,6 +144,14 @@ wss.on('connection', (ws, req) => {
     `[ticker] client connected from ${req.socket.remoteAddress}, ` +
     `origin=${req.headers.origin || 'none'}`
   );
+
+  // A frame that breaks the protocol (unmasked, invalid UTF-8, over
+  // maxPayload) is reported here and ws closes that one socket; with no
+  // listener the 'error' event would throw and stop the whole ticker. The
+  // handshake path (CVE-2024-37890) is not affected by this listener.
+  ws.on('error', (err) => {
+    console.log(`[ticker] client error from ${req.socket.remoteAddress}: ${err.message}`);
+  });
 
   ws.on('message', (data) => {
     // Vulnerable: broadcasts any client-supplied message to every other

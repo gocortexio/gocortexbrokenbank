@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # GoCortex Broken Bank - Background Authentication Traffic Generator
-# Version: 1.7.0
+# Version: 1.8.0
 #
 # This module generates simulated authentication traffic for SIEM testing.
 # A fixed, seeded population of customers, staff and service accounts signs
@@ -44,7 +44,7 @@ LOCALES = ['en_AU', 'en_GB', 'en_US']
 fake = Faker(LOCALES)
 
 # Synthetic TLS client fingerprints, JA4-shaped and stable per TLS stack.
-# They are NOT real JA4 values for these clients. What matters for detection
+# They are not real JA4 values for these clients. What matters for detection
 # is that they follow the TLS stack rather than the User-Agent, so a script
 # claiming to be Chrome still shows a script's fingerprint.
 _TLS_STACKS = {
@@ -280,7 +280,8 @@ DEFAULT_MFA_METHODS = [
 
 
 def _iso(ts):
-    return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+    # six fractional digits even on a whole second, as every other stream
+    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="microseconds")
 
 
 def _weighted(rng, items, weight_key="weight"):

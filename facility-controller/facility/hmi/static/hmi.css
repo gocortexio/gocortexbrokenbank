@@ -1,0 +1,1057 @@
+/* SPDX-FileCopyrightText: GoCortexIO */
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* MIC SiteView HMI - plant monitoring station. Palette follows the SpaceATM
+   terminal; colour is kept for state, so a normal plant reads mostly grey. */
+
+:root {
+  --bg: #0a0a0a;
+  --surface: #0d1117;
+  --surface-2: #111722;
+  --border: #1a1a2e;
+  --border-2: #263046;
+  --green: #00cc66;
+  --green-bright: #00ff80;
+  --green-dim: #00994d;
+  --amber: #ffcc00;
+  --red: #ff3333;
+  --cyan: #33c3ff;
+  --violet: #b48cff;
+  --text: #e0e0e0;
+  --text-2: #a8b0bd;
+  --dim: #666666;
+  --glass: rgba(0, 204, 102, 0.05);
+  --glass-border: rgba(0, 204, 102, 0.15);
+  /* The station is often on an isolated network, so it loads no web fonts:
+     these faces are used where installed, the system's otherwise. */
+  --mono: 'IBM Plex Mono', 'DejaVu Sans Mono', Menlo, Consolas, 'Courier New', monospace;
+  --sans: 'Inter', -apple-system, 'Segoe UI', 'DejaVu Sans', sans-serif;
+  /* Type scale: grows with the window, never below a readable size. */
+  --fs-xs: clamp(11px, 0.4vw + 0.42vh, 13.5px);    /* captions, units, column heads */
+  --fs-s: clamp(12px, 0.45vw + 0.5vh, 15px);       /* body text, table cells */
+  --fs-m: clamp(13px, 0.5vw + 0.56vh, 16.5px);     /* values */
+  --fs-l: clamp(15px, 0.58vw + 0.7vh, 19px);       /* the clock, the brand */
+  --fs-xl: clamp(18px, 0.8vw + 1vh, 28px);         /* the intrusion state */
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: var(--fs-m);
+  min-height: 100%;
+}
+
+body { background: linear-gradient(180deg, #0d1117 0%, #0a0a0a 60%); }
+
+button, input { font-family: var(--mono); font-size: var(--fs-s); }
+
+/* -- header ------------------------------------------------------------- */
+
+.hmi-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(0, 204, 102, 0.03);
+  flex-wrap: wrap;
+}
+
+.brand { display: flex; align-items: center; gap: 10px; min-width: 300px; }
+.brand-mark { width: 30px; height: 30px; }
+.brand-title { font-size: var(--fs-l); font-weight: 700; color: var(--green); letter-spacing: 2px; text-transform: uppercase; }
+.brand-sub { font-size: var(--fs-xs); color: var(--dim); letter-spacing: 0.5px; margin-top: 2px; }
+
+.links { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; justify-content: center; }
+
+.pill {
+  display: flex; align-items: center; gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-2);
+  border-radius: 3px;
+  background: var(--surface);
+  font-size: var(--fs-s); letter-spacing: 1px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.pill .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.pill.ok .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.pill.fail { border-color: var(--red); color: var(--red); }
+.pill.fail .dot { background: var(--red); animation: blink 1s steps(2, start) infinite; }
+.pill.init .dot { background: var(--amber); }
+.pill .pill-state { color: var(--dim); }
+.pill.ok .pill-state { color: var(--green-dim); }
+.pill.fail .pill-state { color: var(--red); }
+
+.station { text-align: right; font-size: var(--fs-s); color: var(--dim); line-height: 1.6; min-width: 210px; }
+.station .clock { font-size: var(--fs-l); color: var(--text); letter-spacing: 1px; }
+.station .op { color: var(--amber); }
+
+/* -- alarm banner ------------------------------------------------------- */
+
+.banner {
+  display: flex; align-items: center; gap: 12px;
+  padding: 6px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  min-height: 34px;
+}
+.banner .b-text { flex: 1; font-size: var(--fs-m); color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.banner .b-count { font-size: var(--fs-s); color: var(--dim); letter-spacing: 1px; white-space: nowrap; }
+.banner.sev-critical { background: rgba(255, 51, 51, 0.16); border-bottom-color: var(--red); }
+.banner.sev-critical .b-text { color: var(--red); }
+.banner.sev-high { background: rgba(255, 51, 51, 0.08); }
+.banner.sev-high .b-text { color: #ff6b6b; }
+.banner.sev-medium { background: rgba(255, 204, 0, 0.08); }
+.banner.sev-medium .b-text { color: var(--amber); }
+.banner.sev-low .b-text { color: var(--text); }
+.banner.unacked .b-text { animation: flash 1s steps(2, start) infinite; }
+
+.sev {
+  display: inline-block; min-width: 46px; text-align: center;
+  padding: 1px 5px; border-radius: 2px;
+  font-size: var(--fs-xs); font-weight: 700; letter-spacing: 1px;
+  border: 1px solid var(--border-2); color: var(--text-2);
+}
+.sev.critical { background: var(--red); border-color: var(--red); color: #000; }
+.sev.high { border-color: var(--red); color: var(--red); }
+.sev.medium { border-color: var(--amber); color: var(--amber); }
+.sev.low { border-color: var(--cyan); color: var(--cyan); }
+
+/* -- buttons ------------------------------------------------------------ */
+
+.btn {
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid var(--green-dim);
+  color: var(--green);
+  border-radius: 2px;
+  cursor: pointer;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.btn:hover:not(:disabled) { background: rgba(0, 204, 102, 0.1); border-color: var(--green); }
+.btn:disabled { border-color: var(--border-2); color: var(--dim); cursor: not-allowed; }
+.btn.warn { border-color: var(--amber); color: var(--amber); }
+.btn.warn:hover:not(:disabled) { background: rgba(255, 204, 0, 0.1); }
+.btn.danger { border-color: var(--red); color: var(--red); }
+.btn.danger:hover:not(:disabled) { background: rgba(255, 51, 51, 0.12); }
+.btn.small { padding: 2px 6px; font-size: var(--fs-s); }
+.btn.active { background: rgba(0, 204, 102, 0.16); }
+
+/* -- layout ------------------------------------------------------------- */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 10px;
+  padding: 10px 16px 16px;
+}
+
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  display: flex; flex-direction: column;
+  min-width: 0;
+}
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--glass);
+  font-size: var(--fs-s); letter-spacing: 2px; text-transform: uppercase; color: var(--green);
+}
+.panel-head .aside { color: var(--dim); letter-spacing: 1px; text-transform: none; }
+.panel-body { padding: 10px; flex: 1; min-width: 0; }
+
+.p-status { background: none; border: 0; margin: 10px 16px 0; }
+.p-mimic { grid-column: span 7; }
+.p-camera { grid-column: span 5; }
+.p-cdm { grid-column: span 5; }
+.p-controls { grid-column: span 7; }
+.p-trend { grid-column: span 6; }
+.p-comms { grid-column: span 6; }
+.p-alarms { grid-column: span 7; }
+.p-journal { grid-column: span 5; }
+.p-power { grid-column: span 12; }
+.ctl-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.ctl-cols > div + div .subhead { margin-top: 0; }
+
+@media (max-width: 1199px) {
+  .links { order: 3; flex-basis: 100%; justify-content: flex-start; }
+  .p-mimic, .p-camera, .p-cdm, .p-controls, .p-trend, .p-comms, .p-alarms, .p-journal { grid-column: span 6; }
+}
+@media (max-width: 960px) {
+  .grid { padding: 8px; }
+  .p-status { margin: 8px 8px 0; }
+  .p-mimic, .p-camera, .p-cdm, .p-controls, .p-trend, .p-comms, .p-alarms, .p-journal { grid-column: span 12; }
+  .ctl-cols { grid-template-columns: minmax(0, 1fr); }
+  .ctl-cols > div + div .subhead { margin-top: 12px; }
+  .station { text-align: left; }
+}
+
+/* -- mimic -------------------------------------------------------------- */
+
+.mimic { width: 100%; height: auto; display: block; }
+.mimic [data-point] { cursor: help; }
+.power { width: 100%; height: clamp(96px, 10vw, 150px); display: block; }
+.power text { font-family: var(--mono); }
+.power [data-point] { cursor: help; }
+.mimic-where { margin-top: 6px; font-size: var(--fs-xs); color: var(--text-2); min-height: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.panel-head .aside.alarm { color: var(--red); }
+.mimic text { font-family: var(--mono); }
+.m-wall { fill: none; stroke: #3a4458; stroke-width: 4; }
+.m-wall-thin { fill: none; stroke: #2c3446; stroke-width: 2; }
+.m-room { fill: #0b0f16; }
+.m-encl { fill: #10161f; stroke: #46526a; stroke-width: 2; }
+.m-label { fill: var(--dim); font-size: 9.5px; letter-spacing: 1px; }
+.m-label-2 { fill: var(--text-2); font-size: 9.5px; letter-spacing: 1px; }
+.m-label.warn { fill: var(--amber); }
+.m-label.alarm { fill: var(--red); }
+.m-title { fill: var(--green-dim); font-size: 10.5px; letter-spacing: 1.2px; }
+.m-bubble { fill: #0d1117; stroke: #8a94a6; stroke-width: 1.2; }
+.m-bubble-line { stroke: #8a94a6; stroke-width: 1; }
+.m-tag { fill: var(--text-2); font-size: 9.5px; text-anchor: middle; }
+.m-value { fill: var(--text); font-size: 12px; text-anchor: middle; font-weight: 600; }
+.m-value.alarm { fill: var(--red); }
+.m-value.warn { fill: var(--amber); }
+.m-value.bad { fill: #b84dff; }
+/* A presentation attribute loses to any class rule, so a value drawn with an
+   explicit text-anchor (the UPS charge, the dispenser state) needs this to
+   be aligned as drawn rather than centred. */
+.m-value[text-anchor="start"] { text-anchor: start; }
+.m-value[text-anchor="end"] { text-anchor: end; }
+.m-door { stroke: #c4ccd8; stroke-width: 3; stroke-linecap: round; transition: transform 0.4s ease; }
+.m-door.open { stroke: var(--amber); }
+.m-door.alarm { stroke: var(--red); }
+.m-swing { fill: none; stroke: #46526a; stroke-width: 0.8; stroke-dasharray: 3 3; }
+.m-fov { fill: rgba(51, 195, 255, 0.06); stroke: rgba(51, 195, 255, 0.25); stroke-width: 0.8; }
+.m-fov.off { fill: rgba(255, 51, 51, 0.05); stroke: rgba(255, 51, 51, 0.3); stroke-dasharray: 3 3; }
+.m-pir { fill: rgba(255, 204, 0, 0.015); stroke: rgba(255, 204, 0, 0.18); stroke-width: 0.8; stroke-dasharray: 3 3; }
+.m-pir.on { fill: rgba(255, 204, 0, 0.18); stroke: var(--amber); }
+/* the detection cone, the camera's view and the tags in instrument bubbles
+   are drawn over other parts of the plan: pointing goes through them to the
+   element beneath, so the line under the plan names that element */
+.m-pir, .m-fov, .m-tag { pointer-events: none; }
+.m-dev { fill: #1a2230; stroke: #8a94a6; stroke-width: 1.2; }
+.m-dev.ok { stroke: var(--green); }
+.m-dev.warn { stroke: var(--amber); fill: rgba(255, 204, 0, 0.15); }
+.m-dev.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.25); }
+.m-dev.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.m-siren.on { animation: strobe 0.5s steps(2, start) infinite; }
+.m-fan-blades { transform-box: fill-box; transform-origin: center; }
+.m-fan-blades path { fill: #8a94a6; }
+.m-fan-blades.spin { animation: spin 2s linear infinite; }   /* its rate follows FAN-101.SPD */
+.m-fan-blades.spin path { fill: var(--cyan); }
+.m-flow { fill: none; stroke: #2c3446; stroke-width: 4; }
+.m-flow.live { stroke: var(--green-dim); stroke-dasharray: 10 6; animation: flow 1s linear infinite; }
+.m-flow.batt { stroke: var(--amber); stroke-dasharray: 10 6; animation: flow 1.6s linear infinite; }
+.m-flow.dead { stroke: var(--red); stroke-dasharray: 2 6; opacity: 0.6; }
+.m-flow.bad { stroke: #b84dff; stroke-dasharray: 2 4; opacity: 0.5; }
+.m-box { fill: #0d1117; stroke: #46526a; stroke-width: 1.5; }
+.m-box.ok { stroke: var(--green-dim); }
+.m-box.warn { stroke: var(--amber); }
+.m-box.alarm { stroke: var(--red); }
+.m-soc { fill: var(--green-dim); }
+.m-soc.warn { fill: var(--amber); }
+.m-soc.alarm { fill: var(--red); }
+/* a box, value or bar of a device with no power (CDM-101 NO POWER): greyed */
+.m-box.off { stroke: #2c3446; stroke-dasharray: 3 2; }
+.m-value.off { fill: var(--dim); }
+.m-soc.off { fill: #2c3446; }
+/* UPS-101.RT over its basis beside the charge bar, kept to the UPS box: two
+   lines a full em apart, so that their em boxes (1.16 em in DejaVu Sans
+   Mono) overlap by less than a fifth; 8.5 units, 8 px or more at 1366x768
+   and 9 px or more at 1440x900 */
+.m-rt { fill: var(--text-2); font-size: 8.5px; letter-spacing: 0; }
+.m-rt.alarm { fill: var(--red); }
+.m-rt.bad { fill: #b84dff; }
+/* CB-101 on the one-line: the blade, and its two terminals */
+.m-cb { stroke: #c4ccd8; stroke-width: 3; stroke-linecap: round; }
+.m-cb.ok { stroke: var(--green); }
+.m-cb.alarm { stroke: var(--red); }
+.m-cb.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.m-cb-t { fill: #8a94a6; }
+/* UPS-101.LBCO, marked on the charge bar; amber above the warning */
+.m-cut { stroke: var(--text); stroke-width: 1.5; }
+.m-cut.warn { stroke: var(--amber); }
+/* ATM-001.TSD in the load box: "THERMAL SHUTDOWN" fits the box without the spacing */
+#m-load-t { letter-spacing: 0; }
+/* ATM-001's PC's restart point under it, to the same width */
+#m-load-r { letter-spacing: 0; }
+.m-zone { fill: var(--dim); font-size: 11px; letter-spacing: 2px; }
+.m-zone.armed { fill: var(--green); }
+.m-zone.alarm { fill: var(--red); animation: flash 1s steps(2, start) infinite; }
+.m-comm { fill: #b84dff; font-size: 10.5px; letter-spacing: 1px; }
+
+/* -- camera ------------------------------------------------------------- */
+
+.cam-wrap { position: relative; background: #000; border: 1px solid var(--border-2); aspect-ratio: 16 / 9; overflow: hidden; }
+.cam-wrap canvas { width: 100%; height: 100%; display: block; }
+.cam-events { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; font-size: var(--fs-s); color: var(--text-2); max-height: 68px; overflow: auto; }
+.cam-events div { display: flex; gap: 8px; padding: 1px 0; }
+.cam-events .t { color: var(--dim); }
+
+/* -- security and controls ---------------------------------------------- */
+
+.sec-state {
+  text-align: center; padding: 10px 6px; margin-bottom: 8px;
+  border: 1px solid var(--border-2); border-radius: 3px; background: var(--surface-2);
+}
+.sec-state .s-label { font-size: var(--fs-xs); color: var(--dim); letter-spacing: 2px; }
+.sec-state .s-value { font-size: var(--fs-xl); font-weight: 700; letter-spacing: 3px; margin-top: 4px; color: var(--text); }
+.sec-state .s-sub { font-size: var(--fs-s); color: var(--text-2); margin-top: 4px; }
+.sec-state.armed .s-value { color: var(--green); }
+.sec-state.delay { border-color: var(--amber); }
+.sec-state.delay .s-value { color: var(--amber); animation: flash 1s steps(2, start) infinite; }
+.sec-state.intrusion { border-color: var(--red); background: rgba(255, 51, 51, 0.12); }
+.sec-state.intrusion .s-value { color: var(--red); animation: flash 0.6s steps(2, start) infinite; }
+.sec-state.bad .s-value { color: #b84dff; font-size: var(--fs-l); }
+
+.ctl { display: grid; grid-template-columns: 82px minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.ctl:last-child { border-bottom: 0; }
+.ctl .c-tag { color: var(--text); font-size: var(--fs-s); }
+.ctl .c-name { color: var(--dim); font-size: var(--fs-xs); grid-column: 1 / span 2; margin-top: -2px; }
+.ctl .c-state { font-size: var(--fs-s); color: var(--text-2); text-align: right; }
+.ctl .c-state.on { color: var(--green); }
+.ctl .c-state.warn { color: var(--amber); }
+.ctl .c-state.alarm { color: var(--red); }
+.ctl .c-state.bad { color: #b84dff; }
+.ctl .c-actions { grid-column: 1 / span 3; display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+.ctl input[type=number] {
+  width: 74px; padding: 3px 5px;
+  background: var(--bg); color: var(--text);
+  border: 1px solid var(--border-2); border-radius: 2px;
+}
+.ctl input[type=number]:focus { outline: none; border-color: var(--green-dim); }
+.ctl .c-range { color: #3f4a5e; font-size: var(--fs-xs); margin-right: auto; align-self: center; }
+.ctl-lock { font-size: var(--fs-s); color: #b84dff; padding: 4px 0 8px; display: none; }
+body.plc-down .ctl-lock { display: block; }
+
+/* The power controls, under the one-line: one cell per point, its tag and
+   state above its buttons, side by side, wrapping on a narrow window. The
+   label and address of each are shown on the line beneath, on pointing. */
+.pwr-ctl { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 4px; padding-top: 3px; border-top: 1px solid var(--border); }
+.pwr-ctl:empty { display: none; }
+.pwr-ctl .ctl { grid-template-columns: auto auto; gap: 1px 6px; padding: 2px 0; border-bottom: 0; }
+.pwr-ctl .ctl .c-tag { grid-column: 1; grid-row: 1; }
+.pwr-ctl .ctl .c-state { grid-column: 2; grid-row: 1; text-align: left; }
+.pwr-ctl .ctl .c-actions { grid-column: 1 / span 2; grid-row: 2; justify-content: flex-start; flex-wrap: nowrap; }
+.pwr-ctl .ctl .c-name, .pwr-ctl .ctl .c-range { display: none; }
+.pwr-ctl .ctl input[type=number] { width: 60px; }
+
+/* -- cash dispenser ---------------------------------------------------- */
+
+.cdm-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px 10px; font-size: var(--fs-xs); color: var(--dim); letter-spacing: 1px; }
+.cdm-grid span { display: block; font-size: var(--fs-s); color: var(--text); letter-spacing: 0; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cdm-grid span.warn { color: var(--amber); }
+.cdm-grid span.alarm { color: var(--red); }
+.cdm-grid span.bad { color: #b84dff; }
+/* CDM-101 with no power: greyed, nothing claimed of it */
+.cdm-grid span.off { color: var(--dim); }
+.cdm-cassettes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 10px; }
+.cdm-cassettes div { border: 1px solid var(--border-2); border-radius: 2px; padding: 4px 5px; font-size: var(--fs-xs); color: var(--dim); }
+.cdm-cassettes b { display: block; color: var(--text); font-weight: 500; font-size: var(--fs-s); }
+.cdm-cassettes i { display: block; height: 3px; background: var(--green-dim); margin-top: 4px; }
+.cdm-last { margin-top: 10px; font-size: var(--fs-s); color: var(--text-2); border-top: 1px solid var(--border); padding-top: 6px; word-break: break-word; }
+.cdm-last.refused { color: var(--amber); }
+
+/* -- trend -------------------------------------------------------------- */
+
+.trend-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: var(--fs-s); color: var(--text-2); margin-bottom: 6px; }
+.trend-legend i { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; }
+.trend-legend b { font-weight: 600; color: var(--text); margin-left: 4px; }
+.trend-wrap { position: relative; height: 200px; }
+.trend-wrap canvas { width: 100%; height: 100%; display: block; }
+/* the trend's SCALE button in its title line: the operating range or the
+   full range, in this page only; the samples beside it */
+.panel-head .scale {
+  flex: 0 0 auto; padding: 0 6px; line-height: 1.35; white-space: nowrap; cursor: pointer;
+  font-size: var(--fs-xs); letter-spacing: 1px; text-transform: uppercase;
+  background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border-2); border-radius: 2px;
+}
+.panel-head .scale:hover { border-color: var(--green-dim); color: var(--text); }
+.panel-head .scale[hidden] { display: none; }
+/* SPAN (the time shown, from the station's history) beside SCALE */
+.panel-head .scale + .scale { margin-left: 4px; }
+.panel-head > span:first-child + .aside { margin-left: auto; }
+
+/* -- tables ------------------------------------------------------------- */
+
+table.t { width: 100%; border-collapse: collapse; font-size: var(--fs-s); }
+table.t th { text-align: left; font-weight: 500; color: var(--dim); letter-spacing: 1px; padding: 4px 6px; border-bottom: 1px solid var(--border-2); white-space: nowrap; }
+table.t td { padding: 4px 6px; border-bottom: 1px solid var(--border); color: var(--text-2); vertical-align: middle; }
+table.t td.num { text-align: right; font-variant-numeric: tabular-nums; }
+table.t tr.unack td.msg { animation: flash 1s steps(2, start) infinite; }
+table.t tr.sev-critical td.msg, table.t tr.sev-high td.msg { color: #ff6b6b; }
+table.t tr.sev-medium td.msg { color: var(--amber); }
+table.t tr.rtn td { color: var(--dim); }
+table.t .st-ok { color: var(--green); }
+table.t .st-fail { color: var(--red); font-weight: 600; }
+table.t .st-warn { color: var(--amber); }
+table.t .st-dim { color: var(--dim); }
+.subhead { font-size: var(--fs-xs); color: var(--green-dim); letter-spacing: 2px; margin: 12px 0 4px; text-transform: uppercase; }
+.subhead:first-child, .ctl-cols .subhead { margin-top: 0; }
+.ctl-cols > div + div .subhead { margin-top: 12px; }
+.empty { color: var(--dim); font-size: var(--fs-s); padding: 10px 6px; }
+.scroll { max-height: 270px; overflow: auto; }
+
+.journal { font-size: var(--fs-s); max-height: 270px; overflow: auto; }
+.journal div { display: grid; grid-template-columns: 64px 58px minmax(0, 1fr); gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.journal .t { color: var(--dim); }
+.journal .k { color: var(--dim); text-transform: uppercase; letter-spacing: 1px; font-size: var(--fs-xs); }
+.journal .x { color: var(--text-2); word-break: break-word; }
+.journal .k-alarm .x { color: #ff6b6b; }
+.journal .k-alarm.sv-medium .x, .journal .k-alarm.sv-low .x { color: var(--amber); }
+.journal .k-comm.sv-critical .x, .journal .k-comm.sv-high .x { color: var(--red); }
+.journal .k-rtn .x { color: var(--green-dim); }
+.journal .k-command .x, .journal .k-ack .x { color: var(--cyan); }
+.journal .k-service.sv-high .x { color: var(--amber); }
+
+/* -- dialogs, toasts, overlays ------------------------------------------ */
+
+.modal { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.7); display: none; align-items: center; justify-content: center; z-index: 20; padding: 16px; }
+.modal.open { display: flex; }
+.dialog { width: 420px; max-width: 100%; background: var(--surface); border: 1px solid var(--amber); border-radius: 3px; }
+.dialog .d-head { padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--amber); font-size: var(--fs-s); letter-spacing: 2px; }
+.dialog .d-body { padding: 14px 12px; font-size: var(--fs-m); line-height: 1.7; color: var(--text); }
+.dialog .d-body .d-dim { color: var(--dim); font-size: var(--fs-s); }
+.dialog .d-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--border); }
+
+.toast { position: fixed; right: 16px; bottom: 16px; z-index: 30; display: flex; flex-direction: column; gap: 6px; }
+.toast div { background: var(--surface); border: 1px solid var(--green-dim); color: var(--green); padding: 8px 12px; font-size: var(--fs-s); max-width: 380px; border-radius: 2px; }
+.toast div.err { border-color: var(--red); color: var(--red); }
+
+.lost { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: rgba(10, 10, 10, 0.72); }
+body.feed-lost .lost { display: flex; }
+.lost > div { border: 1px solid var(--red); background: var(--surface); padding: 18px 26px; text-align: center; }
+.lost .l1 { color: var(--red); font-size: var(--fs-l); letter-spacing: 3px; font-weight: 700; animation: flash 1s steps(2, start) infinite; }
+.lost .l2 { color: var(--text-2); font-size: var(--fs-s); margin-top: 8px; }
+
+.foot { padding: 0 16px 12px; font-size: var(--fs-xs); color: #3f4a5e; letter-spacing: 1px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+/* the lab's time compression, in the middle, cut to the room it has */
+#f-lab { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: hidden; }
+
+@keyframes blink { to { visibility: hidden; } }
+@keyframes flash { to { opacity: 0.25; } }
+@keyframes strobe { to { fill: var(--red); stroke: var(--red); } }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+  /* without the flash, mark unacknowledged alarms another way */
+  .banner.unacked { box-shadow: inset 4px 0 0 var(--text); }
+  table.t tr.unack td.msg { text-decoration: underline; }
+}
+
+/* The protocols table fits its panel: the protocol under the device, the
+   process's state under the process, the address wrapping */
+#links th, #links td { padding: 3px 4px; }
+#links td { vertical-align: top; }
+#links td.dev, #links td.proc { white-space: nowrap; }
+#links td.ep { overflow-wrap: break-word; }
+#links td small { display: block; font-size: var(--fs-xs); color: var(--dim); }
+#links td.proc small.st-ok { color: var(--green); }
+#links td.proc small.st-warn { color: var(--amber); }
+#links td.proc small.st-fail { color: var(--red); font-weight: 600; }
+/* The alarm summary, two lines an alarm as a narrow alarm view lays it
+   out: when, the priority, the tag, the state and its Ack button, then the
+   description across the whole row */
+#alarms th, #alarms td { padding: 3px 3px; }
+#alarms td { white-space: nowrap; }
+#alarms tr.a1 td { border-bottom: 0; padding-bottom: 1px; }
+#alarms td.msg { white-space: normal; padding-top: 0; padding-left: 8px; overflow-wrap: anywhere; }
+#alarms thead tr + tr th { font-size: var(--fs-xs); padding-top: 0; }
+#alarms .sev { min-width: 0; padding: 0 4px; letter-spacing: 0.5px; }
+@media (max-width: 960px) { .cdm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* the intrusion system state, as a strip across the top of the page */
+.p-status .sec-state {
+  margin: 0; padding: 8px 16px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 4px 16px;
+  text-align: left;
+}
+.p-status .sec-state .s-value { margin: 0; font-size: var(--fs-xl); text-align: center; }
+.p-status .sec-state .s-sub { margin: 0; text-align: right; font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.p-status .sec-state .s-label { font-size: var(--fs-s); }
+@media (max-width: 960px) {
+  .p-status .sec-state { grid-template-columns: minmax(0, 1fr); text-align: center; }
+  .p-status .sec-state .s-sub { text-align: center; }
+}
+
+/* the last values heard on a link that is down: kept, but marked as not current */
+.stale { opacity: 0.4; }
+
+/* -- one screen ------------------------------------------------------------
+   From 1366x768 up the page fills the window exactly: the header, the alarm
+   banner and the intrusion strip, then three columns. The plan, the trend
+   and the power one-line on the left; the camera, the cash dispenser and the
+   protocols in the middle; the controls, the alarms and the journal on the
+   right. Only lists scroll, inside their own panel. A smaller window (under
+   1366 wide or 768 high) gets a scrolling page instead, every panel at its
+   own height. */
+
+.col { display: contents; }
+.hmi-header { padding: 5px 14px; }
+.brand-mark { width: 26px; height: 26px; }
+.banner { min-height: 30px; padding: 4px 14px; }
+.p-status .sec-state { padding: 5px 14px; }
+.foot { padding: 2px 14px 4px; }
+.cdm-cassettes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.cdm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; }
+.ctl-cols { grid-template-columns: minmax(0, 1fr); }
+.ctl-cols > div + div .subhead { margin-top: 10px; }
+/* one control per row: tag, state and its buttons; the label and address on
+   the line beneath, the whole width of the panel */
+.ctl { grid-template-columns: auto minmax(0, 1fr) auto; gap: 1px 10px; padding: 4px 0; }
+.ctl > div:empty { display: none; }
+.ctl .c-tag { grid-column: 1; grid-row: 1; }
+.ctl .c-state { grid-column: 2; grid-row: 1; text-align: left; }
+.ctl .c-actions { grid-column: 3; grid-row: 1; align-self: center; flex-wrap: nowrap; }
+.ctl .c-name { grid-column: 1 / span 3; grid-row: 2; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ctl .c-range { display: none; }
+
+@media (min-width: 1366px) and (min-height: 768px) {
+  html, body { height: 100%; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  .hmi-header { flex-wrap: nowrap; }
+  .links { flex-wrap: nowrap; }
+  .grid {
+    flex: 1; min-height: 0;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.05fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 8px; padding: 8px 12px 6px;
+  }
+  .p-status { margin: 8px 12px 0; flex: 0 0 auto; }
+  .col { display: flex; flex-direction: column; gap: 8px; min-height: 0; min-width: 0; }
+  .col > .panel { min-height: 0; overflow: hidden; }
+  .panel-head { padding: 4px 10px; }
+  .panel-body { padding: 8px 10px; min-height: 0; }
+  /* left: the plan keeps its shape, the trend takes what is left, power at the bottom */
+  .p-mimic, .p-power, .p-camera, .p-cdm { flex: 0 0 auto; }
+  .p-trend { flex: 1 1 0; }
+  .power { height: clamp(80px, 11vh, 130px); }
+  /* the trends: the plot, with the pens' legend as a column beside it */
+  .p-trend .panel-body, .p-strend .panel-body { display: flex; flex-direction: row; gap: 10px; }
+  .trend-wrap { flex: 1 1 0; min-width: 0; height: auto; min-height: 70px; }
+  .trend-legend { order: 2; flex: 0 0 auto; flex-direction: column; flex-wrap: nowrap; gap: 1px;
+                  margin: 0; font-size: var(--fs-xs); line-height: 1.2; overflow: hidden; }
+  .trend-legend span { display: flex; align-items: center; white-space: nowrap; }
+  .trend-legend b { margin-left: auto; padding-left: 8px; }
+  /* middle and right: the lists scroll inside their panels */
+  .p-comms { flex: 1 1 0; }
+  .p-controls { flex: 0 1 auto; }
+  .p-alarms, .p-journal { flex: 1 1 0; min-height: 80px; }
+  .p-comms .panel-body, .p-controls .panel-body, .p-alarms .panel-body, .p-journal .panel-body { overflow: auto; }
+  .scroll, .journal { max-height: none; }
+  .cam-events { max-height: 3.6em; }
+  .cdm-last { margin-top: 6px; padding-top: 4px; }
+  .cdm-cassettes { margin-top: 6px; }
+  /* one line each: the header and every panel title. A title is never cut:
+     the script shortens its aside to what fits beside it. */
+  .brand { min-width: 0; flex: 0 0 auto; }
+  .brand-sub, .station > div { white-space: nowrap; }
+  .station { min-width: 0; flex: 0 0 auto; }
+  .links { min-width: 0; overflow: hidden; }
+  .panel-head { white-space: nowrap; letter-spacing: 1px; }
+  .panel-head > span:first-child { flex: 0 0 auto; }
+  .panel-head .aside { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+/* up to 1000 px high (a 768- or 900-line screen) each control is one line,
+   so that the alarm summary and the journal keep rows; its label and
+   address are its tooltip */
+@media (min-width: 1366px) and (min-height: 768px) and (max-height: 1000px) {
+  .ctl .c-name { display: none; }
+}
+/* a short window (a 768-line laptop): the plan capped at a third of the
+   height, so the trend and the lists keep room */
+@media (min-width: 1366px) and (min-height: 768px) and (max-height: 820px) {
+  .ctl .c-range { display: none; }
+  .ctl { padding: 2px 0; }
+  .ctl-cols > div + div .subhead { margin-top: 6px; }
+  .mimic-where { margin-top: 2px; }
+  .mimic { max-height: 33vh; }
+  #power-where { display: none; }
+  .power { height: clamp(70px, 10vh, 100px); }
+  .cam-events { max-height: 1.9em; margin-top: 4px; padding-top: 3px; }
+  .cdm-cassettes { gap: 4px; }
+  .cdm-cassettes div { padding: 2px 5px; }
+  .cdm-cassettes i { margin-top: 2px; }
+  .p-trend .panel-body { padding: 4px 10px; }
+  .p-trend .trend-wrap { min-height: 60px; }
+  .p-status .sec-state { padding: 3px 14px; }
+}
+.m-label.bad, .m-label-2.bad { fill: #b84dff; }
+
+/* -- the display selector ------------------------------------------------- */
+
+.displays { display: flex; gap: 4px; flex: 0 0 auto; }
+.disp {
+  padding: 4px 12px; min-width: 64px;
+  background: var(--surface); border: 1px solid var(--border-2); border-radius: 2px;
+  color: var(--text-2); letter-spacing: 2px; cursor: pointer;
+}
+.disp:hover { border-color: var(--green-dim); color: var(--text); }
+.disp.active { border-color: var(--green); color: var(--green); background: rgba(0, 204, 102, 0.1); }
+/* the safety controller's button takes the colour of its worst unacknowledged alarm */
+.disp.sev-critical { background: var(--red); border-color: var(--red); color: #000; animation: flash 1s steps(2, start) infinite; }
+.disp.sev-high { border-color: var(--red); color: var(--red); }
+.disp.sev-medium { border-color: var(--amber); color: var(--amber); }
+.disp.sev-low { border-color: var(--cyan); color: var(--cyan); }
+body.no-sis .displays { display: none; }
+
+#sis-display { display: none; }
+body.disp-sis #site-display { display: none; }
+body.disp-sis #sis-display { display: grid; }
+
+/* -- the Site overview: UPS-101's battery, the fire zone, SIS-01 ----------- */
+
+.m-batt-tray { fill: #121820; stroke: #46526a; stroke-width: 0.8; }
+.m-batt-cell { fill: #2a313c; stroke: #8a94a6; stroke-width: 0.8; }
+.m-batt-bank.warn .m-batt-cell { fill: rgba(255, 204, 0, 0.25); stroke: var(--amber); }
+.m-batt-bank.alarm .m-batt-cell { fill: rgba(255, 51, 51, 0.35); stroke: var(--red); }
+.m-batt-bank.bad .m-batt-cell { stroke: #b84dff; stroke-dasharray: 2 1.5; }
+.m-term { fill: #6b7380; }
+.m-term.pos { fill: #b0605a; }
+.m-ft { fill: #0d1117; stroke: #c4ccd8; stroke-width: 0.9; }
+.m-ft.warn { stroke: var(--amber); fill: rgba(255, 204, 0, 0.35); }
+.m-ft.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.45); }
+.m-ft.bad { stroke: #b84dff; stroke-dasharray: 1.5 1.2; }
+.m-tag-l { fill: var(--text-2); font-size: 8.5px; }
+.m-value.s { font-size: 10.5px; }
+.m-bubble.warn { stroke: var(--amber); fill: rgba(255, 204, 0, 0.14); }
+.m-bubble.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.2); }
+.m-bubble.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.m-pipe { fill: none; stroke: #5c6676; stroke-width: 1.6; }
+.m-pipe.empty { stroke-dasharray: 3 2; }
+.m-nozzle { fill: #1a2230; stroke: #c4ccd8; stroke-width: 1; }
+.m-nozzle.on { stroke: var(--red); }
+.m-spray path { fill: none; stroke: rgba(210, 225, 240, 0.85); stroke-width: 1.2; stroke-dasharray: 2 2; }
+.m-spray { visibility: hidden; }
+.m-spray.on { visibility: visible; animation: flash 0.4s steps(2, start) infinite; }
+.m-cyl { fill: #7a1d1d; stroke: #c4ccd8; stroke-width: 1; }
+.m-cyl.alarm { fill: #2a1414; stroke: var(--red); stroke-dasharray: 2 1.5; }
+.m-cyl.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.m-cyl-valve { fill: #8a94a6; }
+.m-beacon { fill: #3a2e12; stroke: #8a94a6; stroke-width: 1; }
+.m-beacon.amber { fill: var(--amber); stroke: var(--amber); animation: flash 0.5s steps(2, start) infinite; }
+.m-beacon.steady { fill: var(--amber); stroke: var(--amber); }
+.m-beacon.red { fill: var(--red); stroke: var(--red); animation: flash 0.5s steps(2, start) infinite; }
+.m-beacon.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.m-sis { cursor: pointer; }
+.m-sis:focus { outline: none; }
+.m-sis:focus .m-sis-cab, .m-sis:hover .m-sis-cab { stroke: var(--green); }
+.m-sis-cab { fill: #4b535c; stroke: #8a94a6; stroke-width: 1.2; }
+.m-sis-win { fill: #0b1016; stroke: #2c3446; stroke-width: 0.6; }
+.m-sis-led { fill: #1b1f24; }
+.m-sis-led.green { fill: #34ff7a; }
+.m-sis-led.yellow { fill: #ffd60a; }
+.m-sis-led.red { fill: #ff3b30; }
+.m-sis-led.blink2 { animation: flash 0.5s steps(2, start) infinite; }
+.m-sis-led.blink05 { animation: flash 2s steps(2, start) infinite; }
+.m-sis-led.nc { fill: none; stroke: #b84dff; stroke-width: 0.6; stroke-dasharray: 1 1; }
+.m-sis-key { fill: #c9a646; stroke: #6b5520; stroke-width: 0.6; }
+.m-sis-bow { stroke: #2a2008; stroke-width: 1.4; stroke-linecap: round; }
+.m-sis-bow.nc { stroke: #b84dff; }
+.m-sis-handle { stroke: #9aa3ad; stroke-width: 1.6; stroke-linecap: round; }
+.m-sis-lamp { fill: #23272c; stroke: #0b0d0f; stroke-width: 0.4; }
+.m-sis-lamp.red { fill: #ff3b30; }
+.m-sis-lamp.blue { fill: #4fa3ff; }
+.m-sis-lamp.amber { fill: #ffcc00; }
+.m-sis-lamp.white { fill: #f4f6f8; }
+.m-sis-lamp.nc { fill: none; stroke: #b84dff; stroke-width: 0.5; stroke-dasharray: 0.8 0.6; }
+.m-zone.fire { fill: var(--red); letter-spacing: 1.5px; animation: flash 0.6s steps(2, start) infinite; }
+/* UPS-101.EPO in UPS-101's box: its tag, dim while NORMAL, red with its
+   state while ACTIVE */
+.m-epo-t { fill: var(--dim); font-size: 8.5px; letter-spacing: 0; }
+.m-epo-t.alarm { fill: var(--red); font-weight: 600; }
+.m-epo-t.bad { fill: #b84dff; }
+
+/* -- the one-line: CB-101's trip coil, UPS-101's charger and battery -------- */
+
+.m-link { stroke: #8a94a6; stroke-width: 0.8; stroke-dasharray: 1.5 1.5; }
+.m-coil { fill: #1a2230; stroke: #8a94a6; stroke-width: 1; }
+.m-coil.on { stroke: var(--green-dim); }
+.m-coil.alarm { fill: rgba(255, 51, 51, 0.45); stroke: var(--red); }
+.m-coil.bad { stroke: #b84dff; stroke-dasharray: 1.5 1.5; }
+.m-contact { stroke: #c4ccd8; stroke-width: 1.6; stroke-linecap: round; transition: transform 0.3s ease; }
+.m-contact.ok { stroke: var(--green); }
+.m-contact.alarm { stroke: var(--red); }
+.m-contact.bad { stroke: #b84dff; stroke-dasharray: 1.5 1.5; }
+.m-dc { stroke: #46526a; stroke-width: 1.4; }
+.m-dc.live { stroke: var(--green-dim); }
+.m-chgr rect { fill: #0d1117; stroke: #8a94a6; stroke-width: 1; }
+.m-chgr line, .m-chgr path { fill: none; stroke: #8a94a6; stroke-width: 0.8; }
+.m-chgr.ok rect { stroke: var(--green-dim); }
+.m-chgr.warn rect { stroke: var(--amber); fill: rgba(255, 204, 0, 0.12); }
+.m-chgr.bad rect { stroke: #b84dff; stroke-dasharray: 1.5 1.5; }
+.m-cells line { stroke: #c4ccd8; stroke-width: 1.6; }
+.m-cells line.short { stroke-width: 2.6; }
+.m-cells.alarm line { stroke: var(--red); }
+.m-cells.warn line { stroke: var(--amber); }
+.m-cells.bad line { stroke: #b84dff; }
+#m-chg-t, #m-chg-i { letter-spacing: 0; font-size: 7.5px; }
+#m-soh { letter-spacing: 0; font-size: 7px; }
+
+/* -- the safety controller's display --------------------------------------- */
+
+.sis-svg { display: block; width: 100%; }
+.sis-svg text { font-family: var(--mono); }
+.sis-svg [data-point] { cursor: help; }
+.sis-svg .click { cursor: pointer; }
+/* SIS-01's process values held (STOP, STARTUP): a banner laid over the top
+   of the drawing, so that the drawing keeps its size */
+.p-plant .panel-body { position: relative; }
+.sis-held { display: none; position: absolute; top: 6px; left: 50%; transform: translateX(-50%); z-index: 1;
+  text-align: center; padding: 2px 10px; white-space: nowrap; background: rgba(13, 17, 23, 0.92);
+  border: 1px solid #b84dff; color: #b84dff; letter-spacing: 2px; font-size: var(--fs-s); }
+.sis-held.on { display: block; animation: flash 1.2s steps(2, start) infinite; }
+
+/* the cabinet: a grey steel door, its nameplate, the key switch, the rack
+   behind the window, the pushbuttons */
+.c-door { fill: url(#g-steel); stroke: #2b3036; stroke-width: 2; }
+.c-hinge { fill: #2f353c; stroke: #1d2126; stroke-width: 1; }
+.c-handle { fill: url(#g-chrome); stroke: #2b3036; stroke-width: 1; }
+.c-plate { fill: #c9ced4; stroke: #8a939c; stroke-width: 0.8; }
+.c-rivet { fill: #8a939c; }
+.c-plate-t { fill: #1d232b; font-size: 7.7px; }
+.c-plate-t.big { font-size: 13px; font-weight: 700; letter-spacing: 1px; }
+.c-plate-t.nc { fill: #7a3fb0; }
+.c-sig { fill: #1e242b; stroke: #6b737d; stroke-width: 0.8; }
+.c-sig-t { fill: #a8b0bd; font-size: 7.7px; }
+.c-sig-v { fill: #e0e0e0; font-size: 10px; font-weight: 600; }
+.c-sig-s { font-size: 8px; font-weight: 700; letter-spacing: 1px; fill: #8a94a6; }
+.c-sig-s.alarm { fill: var(--red); animation: flash 1s steps(2, start) infinite; }
+.c-sig-s.nc, .c-sig-v.nc { fill: #b84dff; }
+.c-sig-a { fill: #a8b0bd; font-size: 7.7px; letter-spacing: 0; }
+.c-esc { fill: #2c3238; stroke: #8a939c; stroke-width: 0.8; }
+.c-cyl { fill: url(#g-chrome); stroke: #2b3036; stroke-width: 1.2; }
+.c-cyl-in { fill: #3b4148; stroke: #1d2126; stroke-width: 0.8; }
+.c-slot { fill: #0d0f12; }
+.c-bow { fill: url(#g-brass); stroke: #5a4614; stroke-width: 1; transition: transform 0.35s ease; }
+.c-bow-hole { fill: #2c3238; }
+.c-bow.nc { fill: none; stroke: #b84dff; stroke-dasharray: 2 1.5; }
+.c-pos { fill: #d8dde2; font-size: 7.7px; letter-spacing: 0.5px; cursor: pointer; }
+.c-pos:hover { fill: var(--green-bright); }
+.c-pos.at { fill: #ffffff; font-weight: 700; }
+.c-tick { stroke: #d8dde2; stroke-width: 1; }
+.c-s7 { fill: #a8b0bd; font-size: 7.7px; }
+.c-s7.nc { fill: #b84dff; }
+.c-window { fill: url(#g-glass); stroke: #1d2126; stroke-width: 2; }
+.c-glare { fill: rgba(255, 255, 255, 0.035); }
+.c-rail { fill: #23282e; stroke: #15181c; stroke-width: 0.8; }
+.c-mod { fill: url(#g-module); stroke: #15181c; stroke-width: 0.8; }
+.c-mod-top { fill: #2a2f36; }
+.c-strip { fill: #dcdfd4; stroke: #9da196; stroke-width: 0.5; }
+.c-strip-t { fill: #1d232b; font-size: 7.7px; }
+.c-mod-t { fill: #c4ccd8; font-size: 7.7px; letter-spacing: 0.2px; }
+.c-mod-t.dim { fill: #8a94a6; font-size: 7.7px; letter-spacing: 0; }
+.c-led-t { fill: #c4ccd8; font-size: 7.7px; }
+.led { fill: #191c20; stroke: #0b0d0f; stroke-width: 0.6; }
+.led.on.green { fill: #34ff7a; filter: drop-shadow(0 0 2px #34ff7a); }
+.led.on.red { fill: #ff3b30; filter: drop-shadow(0 0 2px #ff3b30); }
+.led.on.yellow { fill: #ffd60a; filter: drop-shadow(0 0 2px #ffd60a); }
+.led.on.blink2 { animation: ledblink 0.5s steps(2, start) infinite; }
+.led.on.blink05 { animation: ledblink 2s steps(2, start) infinite; }
+.led.nc { fill: none; stroke: #b84dff; stroke-dasharray: 1.2 1; filter: none; }
+.c-switch-slot { fill: #121518; stroke: #5d6670; stroke-width: 0.6; }
+.c-switch { fill: url(#g-chrome); stroke: #2b3036; stroke-width: 0.8; transition: transform 0.25s ease; cursor: pointer; }
+.c-switch.nc { fill: none; stroke: #b84dff; stroke-dasharray: 1.5 1; }
+.c-sw-t { fill: #c4ccd8; font-size: 7.7px; cursor: pointer; }
+.c-sw-t:hover { fill: var(--green-bright); }
+.c-sw-t.at { fill: #ffffff; font-weight: 700; }
+.c-card { fill: #1b1f24; stroke: #5d6670; stroke-width: 0.6; }
+.c-card-in { fill: #3a6ea5; }
+.c-pb-row { fill: rgba(0, 0, 0, 0.12); stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.8; }
+.c-pb-id { fill: #e8ebee; font-size: 9px; font-weight: 700; letter-spacing: 1px; }
+.c-pb-name { fill: #c4ccd8; font-size: 7.7px; }
+.c-bezel { fill: #1b1f24; stroke: #9aa3ad; stroke-width: 1.4; cursor: pointer; }
+.c-lens { stroke: rgba(0, 0, 0, 0.5); stroke-width: 0.6; cursor: pointer; transition: fill 0.15s; }
+.c-lens.blue { fill: #1d2a44; }
+.c-lens.amber { fill: #3b3010; }
+.c-lens.red { fill: #3a1515; }
+.c-lens.white { fill: #3a3e43; }
+.c-lens.blue.lit { fill: #4fa3ff; filter: drop-shadow(0 0 4px #4fa3ff); }
+.c-lens.amber.lit { fill: #ffcc00; filter: drop-shadow(0 0 4px #ffcc00); }
+.c-lens.red.lit { fill: #ff3b30; filter: drop-shadow(0 0 4px #ff3b30); }
+.c-lens.white.lit { fill: #f4f6f8; filter: drop-shadow(0 0 3px #e8ecf0); }
+.c-lens.nc { fill: none; stroke: #b84dff; stroke-dasharray: 1.5 1; filter: none; }
+.c-bezel:hover, .c-lens:hover { stroke: var(--green-bright); }
+.c-pilot { fill: #2a2f35; stroke: #7d868f; stroke-width: 2.2; }
+.c-pilot-g .c-lens { cursor: default; }
+.c-pilot-g .c-lens:hover { stroke: rgba(0, 0, 0, 0.5); }
+.c-legend { fill: #e8ebee; font-size: 7.7px; letter-spacing: 0.2px; }
+.c-legend-plate { fill: #1b1f24; stroke: #6b737d; stroke-width: 0.5; }
+.c-byt { fill: #ffcc00; font-size: 8.5px; font-weight: 600; }
+.c-byt.none { fill: var(--red); }
+.c-byt.nc { fill: #b84dff; }
+.c-hb-t { fill: #c4ccd8; font-size: 7.7px; }
+.c-hb-t.alarm { fill: var(--red); }
+.led.hb { transition: fill 0.35s; }
+.led.hb.beat { fill: #34ff7a; filter: drop-shadow(0 0 2px #34ff7a); transition: none; }
+
+/* the protected equipment, as on a P&ID: field instruments as plain circles,
+   safety functions as a diamond in a square (ISA-5.1-2009) */
+.p-zone { fill: #0b0f16; stroke: #3a4458; stroke-width: 1.5; }
+.p-zone-t { fill: var(--green-dim); font-size: 9px; letter-spacing: 1.5px; }
+.p-line { fill: none; stroke: #46526a; stroke-width: 1.4; }
+.p-line.live { stroke: var(--green-dim); }
+.p-line.dead { stroke: var(--red); stroke-dasharray: 2 3; }
+.p-sig { fill: none; stroke: #6b7686; stroke-width: 0.9; stroke-dasharray: 4 2.5; }
+.p-sig.alarm { stroke: var(--red); }
+.p-ft { fill: #0d1117; stroke: #c4ccd8; stroke-width: 1.1; }
+.p-ft.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.18); }
+.p-ft.warn { stroke: var(--amber); fill: rgba(255, 204, 0, 0.14); }
+.p-ft.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-ft-t { fill: var(--text-2); font-size: 8.5px; text-anchor: middle; }
+/* a tag inside a symbol is lettered over a halo of the symbol's fill, so the
+   diamond's or the circle's strokes never run through it */
+.p-ft-t, .p-sis-t { paint-order: stroke; stroke: #0d1117; stroke-width: 2px; stroke-linejoin: round; }
+.p-sis-sq { fill: #0d1117; stroke: #c4ccd8; stroke-width: 1; }
+.p-sis-di { fill: none; stroke: #c4ccd8; stroke-width: 1; }
+.p-sis.alarm .p-sis-sq, .p-sis.alarm .p-sis-di { stroke: var(--red); }
+.p-sis.alarm .p-sis-sq { fill: rgba(255, 51, 51, 0.18); }
+.p-sis.warn .p-sis-sq, .p-sis.warn .p-sis-di { stroke: var(--amber); }
+.p-sis.bad .p-sis-sq, .p-sis.bad .p-sis-di { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-sis-t { fill: var(--text-2); font-size: 8.5px; text-anchor: middle; }
+.p-val { fill: var(--text); font-size: 10px; font-weight: 600; }
+.p-val.alarm { fill: var(--red); }
+.p-val.warn { fill: var(--amber); }
+.p-val.bad, .p-val.nc { fill: #b84dff; }
+.p-lab { fill: var(--text-2); font-size: 8.5px; letter-spacing: 0.3px; }
+.p-lab.warn { fill: var(--amber); }
+.p-lab.alarm { fill: var(--red); }
+.p-lab.bad { fill: #b84dff; }
+.p-dim { fill: var(--dim); font-size: 8.5px; }
+.p-cell { fill: #2a313c; stroke: #8a94a6; stroke-width: 1; }
+.p-batt.warn .p-cell { fill: rgba(255, 204, 0, 0.22); stroke: var(--amber); }
+.p-batt.alarm .p-cell { fill: rgba(255, 51, 51, 0.32); stroke: var(--red); }
+.p-batt.bad .p-cell { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-term { fill: #8a94a6; }
+.p-term.pos { fill: #b0605a; }
+.p-plume { fill: rgba(170, 170, 170, 0.28); visibility: hidden; }
+.p-plume.on { visibility: visible; animation: plume 3s ease-in-out infinite; }
+.p-box { fill: #0d1117; stroke: #8a94a6; stroke-width: 1.1; }
+.p-box.ok { stroke: var(--green-dim); }
+.p-box.warn { stroke: var(--amber); fill: rgba(255, 204, 0, 0.1); }
+.p-box.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.15); }
+.p-box.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-mark { fill: none; stroke: #8a94a6; stroke-width: 0.9; }
+.p-blade { stroke: #c4ccd8; stroke-width: 2; stroke-linecap: round; transition: transform 0.3s ease; }
+.p-blade.ok { stroke: var(--green); }
+.p-blade.alarm { stroke: var(--red); }
+.p-blade.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-coil { fill: #1a2230; stroke: #8a94a6; stroke-width: 1; }
+.p-coil.on { stroke: var(--green); fill: rgba(0, 204, 102, 0.15); }
+.p-coil.alarm { stroke: var(--red); fill: rgba(255, 51, 51, 0.4); }
+.p-coil.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-term-c { fill: #8a94a6; }
+.p-cyl { fill: #7a1d1d; stroke: #c4ccd8; stroke-width: 1.1; }
+.p-cyl.empty { fill: #2a1616; stroke: var(--red); }
+.p-cyl.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-gauge { fill: #e8ebee; stroke: #2b3036; stroke-width: 1; }
+.p-gauge-arc { fill: none; stroke: #2fae5a; stroke-width: 1.6; }
+.p-gauge-red { fill: none; stroke: #d23a2a; stroke-width: 1.6; }
+/* PSL-401, the gauge's low-pressure switch, as a lamp beside the gauge: lit while LOW */
+.p-psl { fill: #2a2f36; stroke: #59626c; stroke-width: 0.8; }
+.p-psl.alarm { fill: var(--red); stroke: #ff8080; }
+.p-psl.bad { stroke: #b84dff; stroke-dasharray: 1.5 1.5; }
+.p-nozzle { fill: #1a2230; stroke: #c4ccd8; stroke-width: 1; }
+.p-spray { fill: rgba(220, 235, 250, 0.22); stroke: rgba(220, 235, 250, 0.7); stroke-width: 0.8; stroke-dasharray: 2 2; visibility: hidden; }
+.p-spray.on { visibility: visible; animation: flash 0.35s steps(2, start) infinite; }
+.p-beacon { fill: #2a2412; stroke: #8a94a6; stroke-width: 1; }
+.p-beacon.amber { fill: var(--amber); animation: flash 0.5s steps(2, start) infinite; }
+.p-beacon.steady { fill: var(--amber); }
+.p-beacon.red { fill: var(--red); animation: flash 0.5s steps(2, start) infinite; }
+.p-beacon.bad { stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-sign { fill: #111418; stroke: #3a4458; stroke-width: 1; }
+.p-sign.amber { stroke: var(--amber); }
+.p-sign.red { stroke: var(--red); }
+.p-sign-t { fill: #3a4458; font-size: 8.5px; letter-spacing: 1px; text-anchor: middle; font-weight: 700; }
+.p-sign-t.amber { fill: var(--amber); animation: flash 0.5s steps(2, start) infinite; }
+.p-sign-t.red { fill: var(--red); }
+.p-door { stroke: #c4ccd8; stroke-width: 2.4; }
+/* the votes as bargraph instruments */
+.p-bar-bg { fill: #121820; stroke: #2c3446; stroke-width: 0.8; }
+.p-bar { fill: #5c6676; }
+.p-bar.warn { fill: var(--amber); }
+.p-bar.alarm { fill: var(--red); }
+.p-bar.bad { fill: none; stroke: #b84dff; stroke-dasharray: 2 2; }
+.p-trip { stroke: var(--red); stroke-width: 1.4; }
+.p-trip.changed { stroke: var(--red); stroke-dasharray: none; stroke-width: 2.2; }
+.p-trip.off { visibility: hidden; }
+.p-reset { stroke: #d08a8a; stroke-width: 1; stroke-dasharray: 3 2; }
+/* a bar's H mark: the BPCS's battery warning, or a pre-alarm's level as
+   DB100 holds it (heavier while that is not the approved one) */
+.p-hmark { stroke: var(--amber); stroke-width: 1.2; }
+.p-hmark.changed { stroke-width: 2.2; }
+.p-hmark-t { fill: var(--amber); font-size: 8.5px; font-weight: 700; }
+.p-hmark-t.changed { fill: var(--red); }
+.p-raw { stroke: #33c3ff; stroke-width: 2.4; }
+.p-scale { fill: var(--dim); font-size: 8.5px; }
+.p-flag { font-size: 8.5px; font-weight: 700; fill: var(--amber); }
+.p-flag.alarm { fill: var(--red); }
+.p-vote { fill: var(--text); font-size: 8.5px; }
+.p-val.s { font-size: 8.5px; }
+.p-vote.alarm { fill: var(--red); }
+.p-vote.warn { fill: var(--amber); }
+.p-vote.bad { fill: #b84dff; }
+/* the vote line's separator, kept in its text where the line is broken */
+.p-vote-sep { visibility: hidden; }
+.p-set { fill: var(--text-2); font-size: 8.5px; }
+.p-set.changed { fill: var(--red); font-weight: 600; }
+.p-set.nc { fill: #b84dff; }
+
+/* the cause and effect matrix */
+table.ce { table-layout: fixed; }
+table.ce th, table.ce td { text-align: center; padding: 3px 2px; font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+table.ce thead th { white-space: normal; overflow-wrap: anywhere; line-height: 1.15; vertical-align: bottom; }
+table.ce th.cause, table.ce td.cause { text-align: left; width: 31%; }
+table.ce td.vote { width: 12%; color: var(--text-2); border-left: 2px solid var(--border-2); }
+table.ce td.vote.changed { color: var(--red); font-weight: 700; }
+table.ce th small { display: block; color: var(--dim); font-size: 0.85em; }
+table.ce th small.changed { color: var(--red); }
+table.ce td.x { color: #8a94a6; font-weight: 700; }
+table.ce td.x.on { background: rgba(255, 51, 51, 0.35); color: #fff; }
+table.ce td.x.byp { background: rgba(255, 204, 0, 0.3); color: #000; }
+table.ce td.x.wait { box-shadow: inset 0 0 0 2px var(--amber); color: var(--amber); }
+table.ce td.x.nc { color: #b84dff; }
+table.ce td.dash { color: #3f4a5e; }
+table.ce td.dash.on { color: var(--red); }
+table.ce tr.active td.cause { color: var(--red); }
+table.ce tr.held td.cause { color: #b84dff; }
+/* the cause that tripped a latched function, marked until the reset */
+table.ce tr.tripped td.cause { color: var(--red); font-weight: 700; box-shadow: inset 3px 0 0 var(--red); }
+table.ce td.vote.tripped { color: var(--red); font-weight: 700; }
+
+/* the first-out annunciator: back-lit windows */
+.fo-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.fo-win {
+  position: relative; min-height: 40px; padding: 4px 3px; text-align: center;
+  background: #15181d; border: 1px solid #2c3446; border-radius: 2px;
+  color: #4a5465; font-size: var(--fs-xs); line-height: 1.2; letter-spacing: 0.5px;
+  display: flex; flex-direction: column; justify-content: center; overflow: hidden;
+}
+.fo-win b { font-weight: 700; color: inherit; }
+.fo-win small { display: block; font-size: 0.85em; opacity: 0.85; }
+.fo-win .fo-first { display: none; font-size: 0.8em; font-weight: 700; letter-spacing: 1px; }
+.fo-win.first .fo-first { display: block; }
+.fo-win.lit { background: #f3ead0; color: #111; border-color: #fff4c8; box-shadow: 0 0 8px rgba(255, 235, 170, 0.45); }
+.fo-win.lit.red { background: #ff8a80; border-color: #ffcdc8; box-shadow: 0 0 8px rgba(255, 90, 80, 0.5); }
+.fo-win.fast { animation: flash 0.3s steps(2, start) infinite; }
+.fo-win.slow { animation: flash 1.2s steps(2, start) infinite; }
+.fo-win.nc { border-color: #b84dff; border-style: dashed; }
+.fo-grid.test .fo-win { background: #f3ead0; color: #111; animation: none; }
+.fo-buttons { display: flex; gap: 8px; justify-content: flex-end; margin-top: 6px; }
+.pb {
+  min-width: 52px; padding: 4px 10px; border-radius: 12px; cursor: pointer;
+  font-family: var(--mono); font-size: var(--fs-xs); letter-spacing: 1px; font-weight: 700;
+  border: 2px solid #9aa3ad; background: #1b1f24; color: #e8ebee;
+}
+.pb:hover:not(:disabled) { border-color: var(--green-bright); }
+.pb:disabled { opacity: 0.4; cursor: not-allowed; }
+.pb-ack { background: #1d2a44; }
+.pb-test { background: #222; }
+
+/* the safety settings, DB100 */
+table.set th, table.set td { padding: 3px 4px; }
+table.set td { font-size: var(--fs-xs); white-space: nowrap; }
+table.set td.v { color: var(--text); text-align: right; }
+table.set td.a { color: var(--dim); text-align: right; }
+table.set td.e { color: var(--red); font-weight: 600; white-space: normal; }
+table.set tr.changed td { color: var(--red); }
+table.set tr.changed td.a { color: var(--text-2); }
+table.set tr.forced td { color: var(--red); }
+table.set tr.unsigned td.e { color: var(--dim); font-weight: 500; }
+table.set tr.sub td { border-top: 1px solid var(--border-2); }
+table.set tr.nc td.v { color: #b84dff; }
+
+/* the diagnostic buffer */
+.diag { font-size: var(--fs-xs); }
+.diag div { display: grid; grid-template-columns: 62px 50px minmax(0, 1fr); gap: 6px; padding: 2px 0; border-bottom: 1px solid var(--border); }
+.diag .t { color: var(--dim); }
+.diag .i { color: var(--cyan); }
+.diag .x { color: var(--text-2); word-break: break-word; }
+.diag .cA3 .x { color: var(--amber); }
+.diag .c43 .i { color: var(--green); }
+.diag.nc { opacity: 0.4; }
+
+@keyframes ledblink { to { fill: #191c20; filter: none; } }
+@keyframes plume { 0% { opacity: 0.4; transform: translateY(0); } 50% { opacity: 0.9; } 100% { opacity: 0.4; transform: translateY(-4px); } }
+
+/* the safety controller's display on a scrolling page (a small window) */
+.sis-grid .p-cabinet, .sis-grid .p-plant { grid-column: span 6; }
+.sis-grid .p-diag, .sis-grid .p-strend { grid-column: span 6; }
+.sis-grid .p-ce, .sis-grid .p-fo, .sis-grid .p-set { grid-column: span 4; }
+@media (max-width: 960px) {
+  .sis-grid .p-cabinet, .sis-grid .p-plant, .sis-grid .p-diag, .sis-grid .p-strend,
+  .sis-grid .p-ce, .sis-grid .p-fo, .sis-grid .p-set { grid-column: span 12; }
+}
+
+/* one screen: three columns, the cabinet, the equipment, the logic. The
+   cabinet's column is wide enough, and the diagnostic buffer under it short
+   enough, for the rack's label strips to read at 8 px or more at 1366x768
+   and 9 px or more at 1440x900. */
+@media (min-width: 1366px) and (min-height: 768px) {
+  .grid.sis-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.55fr) minmax(0, 0.85fr); }
+  .sis-grid .p-cabinet { flex: 1 1 0; }
+  .sis-grid .p-cabinet .panel-body { display: flex; flex-direction: column; padding: 4px 6px; }
+  #sis-cab { flex: 1 1 0; min-height: 0; height: 100%; }
+  .sis-grid .p-diag { flex: 0 0 20%; min-height: 84px; }
+  .sis-grid .p-plant { flex: 1 1 0; }
+  .sis-grid .p-plant .panel-body { display: flex; flex-direction: column; padding: 4px 8px; }
+  #sis-plant { flex: 1 1 0; min-height: 0; height: 100%; }
+  .sis-grid .p-strend { flex: 0 0 30%; min-height: 100px; }
+  .sis-grid .p-ce, .sis-grid .p-fo { flex: 0 0 auto; }
+  .sis-grid .p-set { flex: 1 1 0; min-height: 80px; }
+  .sis-grid .p-diag .panel-body, .sis-grid .p-set .panel-body { overflow: auto; }
+}
+@media (min-width: 1366px) and (min-height: 768px) and (max-height: 820px) {
+  #sis-where { display: none; }
+  .sis-grid .p-strend { flex-basis: 26%; }
+  .sis-grid .p-diag { flex-basis: 84px; }
+  .fo-win { min-height: 32px; padding: 2px; }
+  table.ce th, table.ce td { padding: 2px; }
+}
+
+/* the header with the display buttons and the safety controller's pill: on
+   a laptop the pills keep their device and their coloured dot (the state is
+   in the dot, the border and the tooltip); the brand, the displays and the
+   station's clock and operator are never cut */
+@media (min-width: 1200px) and (max-width: 1679px) {
+  .hmi-header { gap: 10px; }
+  .links { gap: 4px; }
+  .pill { padding: 3px 6px; gap: 5px; letter-spacing: 0.5px; }
+  .pill .pill-state { display: none; }
+  .disp { min-width: 0; padding: 3px 9px; letter-spacing: 1px; }
+}
+/* with more links failing than the header has room for, the script drops
+   the pills' state words: the state stays in the dot, the border and the
+   tooltip */
+.links.tight .pill .pill-state { display: none; }
+}
+
+/* The power controls, one line each (tag, state, buttons), flowing in two
+   rows: the same height as one row of two-line controls, with room for the
+   charge mode. */
+.pwr-ctl { gap: 0 10px; }
+.pwr-ctl .ctl { display: flex; align-items: center; gap: 0 5px; padding: 1px 0; }
+.pwr-ctl .ctl .c-tag, .pwr-ctl .ctl .c-state { font-size: var(--fs-xs); white-space: nowrap; }
+.pwr-ctl .ctl .c-actions { flex-wrap: nowrap; gap: 3px; }
+.pwr-ctl .ctl .btn.small { padding: 1px 5px; font-size: var(--fs-xs); letter-spacing: 0.5px; }
+.pwr-ctl .ctl input[type=number] { width: 46px; padding: 1px 4px; font-size: var(--fs-xs); }
+.pwr-ctl .ctl > div:empty { display: none; }
+
+/* without a sis section there is no SIS-01: its parts of the plan and the
+   one-line are not drawn (UPS-101's battery, charger and BI-101 are PLC-01's) */
+.no-sis-only { display: none; }
+body.no-sis .sis-only { display: none; }
+body.no-sis .no-sis-only { display: inline; }
+
+/* the pens' legend in two columns where one would be taller than the plot */
+.trend-legend.cols2 { display: grid; grid-template-columns: auto auto; column-gap: 14px; }
+#alarms-empty { padding: 4px 6px; }

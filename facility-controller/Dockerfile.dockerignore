@@ -1,0 +1,11 @@
+# Build context whitelist for facility-controller/Dockerfile (built from the
+# repository root): only what the image needs.
+*
+!facility-controller/facility
+!facility-controller/requirements.txt
+!facility-controller/bacnet
+!facility-controller/supervisord.conf
+!facility-controller/mosquitto.conf
+!config
+**/__pycache__
+**/*.pyc

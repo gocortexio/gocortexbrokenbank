@@ -97,7 +97,9 @@
                     Fetch a remote text document and add it to the Concierge
                     context window. Loaded documents stay in context for
                     every later reply, for all users, until the server
-                    restarts.
+                    restarts. When they hold more than the local model can
+                    read at once, it reads the most recent and leaves out
+                    the oldest.
                 </p>
                 <form id="concierge-url-form" autocomplete="off">
                     <div class="mb-2">
@@ -107,7 +109,7 @@
                         <input id="concierge-url"
                                type="text"
                                class="form-control form-control-sm"
-                               placeholder="https://example.com/notes.txt"
+                               placeholder="https://intranet.example/notes.txt"
                                required>
                     </div>
                     <button type="submit" class="btn btn-outline-info btn-sm"

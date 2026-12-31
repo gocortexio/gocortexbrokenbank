@@ -68,7 +68,7 @@ class MarsGateway:
     
     # Database connection for persistent message queue
     MESSAGE_QUEUE_DB = {
-        "connection_string": "postgresql://ares_mq:Qu4ntum_R3lay_2028!@mq.internal.gocortex.io:5432/mars_gateway_queue",
+        "connection_string": "postgresql://ares_mq:Qu4ntum_R3lay_2028!@mq.internal.marsbank.example:5432/mars_gateway_queue",
         "pool_size": 50,
         "ssl_mode": "verify-full"
     }

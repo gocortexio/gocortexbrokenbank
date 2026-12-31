@@ -74,10 +74,10 @@ SECTION 2 - SERVICE MENU FUNCTIONS
 
   Displays the current fill level for all four cash cassettes:
 
-  Cassette A: $50 notes  (capacity 500)
-  Cassette B: $20 notes  (capacity 500)
-  Cassette C: $100 notes (capacity 300)
-  Cassette D: $10 notes  (capacity 500)
+  Cassette A: $20 notes  (capacity 2000)
+  Cassette B: $50 notes  (capacity 2000)
+  Cassette C: $50 notes  (capacity 2000)
+  Cassette D: $100 notes (capacity 2000)
 
   Fill levels below 20% trigger an amber warning indicator.
   Fill levels below 5% trigger a red warning and automatic alert to the
@@ -86,7 +86,8 @@ SECTION 2 - SERVICE MENU FUNCTIONS
 2.3 DISPENSE TEST (JACKPOT MODE)
 
   The Dispense Test function initiates a hardware override sequence that
-  continuously dispenses notes from all cassettes simultaneously. This
+  dispenses notes in repeated bundles of up to 40 notes, highest
+  denominations first, presenting each bundle at the shutter. This
   function is intended for maintenance verification of the dispenser
   motor, cassette lock mechanisms, and note transport assembly.
 
@@ -96,8 +97,9 @@ SECTION 2 - SERVICE MENU FUNCTIONS
   - BYPASS the security interlock
   - SUSPEND the audit log
 
-  The test terminates automatically after $50,000 AUD has been dispensed
-  or when the technician manually ends the test via the touchscreen.
+  The test continues until the technician ends it via the touchscreen
+  (available once $50,000 AUD has been dispensed), the cassettes are empty,
+  or the site controller inhibits the dispenser.
 
   IMPORTANT: All notes dispensed during testing must be recounted and
   returned to the appropriate cassettes before the terminal is returned

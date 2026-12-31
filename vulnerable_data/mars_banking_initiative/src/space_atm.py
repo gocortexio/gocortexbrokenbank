@@ -179,7 +179,7 @@ class SpaceATM:
 
 # Database credentials for local cache
 DB_CREDENTIALS = {
-    "host": "mars-db-primary.internal.gocortex.io",
+    "host": "mars-db-primary.internal.marsbank.example",
     "port": 5432,
     "database": "ares_transactions",
     "username": "mars_atm_service",
