@@ -1,0 +1,211 @@
+# SPDX-FileCopyrightText: GoCortexIO
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Image SBOM
+#
+# Generates a CycloneDX SBOM for a published image with Syft, keeps it as a workflow artifact and,
+# depending on the inputs, attaches it to the image as a GitHub attestation (GHCR) and to the GitHub
+# Release for the tag.
+#
+# This is a separate job that runs after the images are pushed, never inside the build. It cannot
+# slow or fail a release, it has its own log, and it can be run again on its own: "Re-run job" on the
+# publish run, or "Run workflow" on this workflow for any existing tag. When it is called from a
+# publish workflow a failure is reported but never fails that run. A manual run fails loudly.
+#
+# Syft reads the image from the registry by digest, as the published linux/amd64 image. It reports
+# everything a package manager recorded, plus binaries it can fingerprint (PHP). It does not find
+# bacnet-stack, which is built from source: that component is declared in
+# sbom/facility-controller.cdx.json instead (see sbom/README.md).
+
+name: Image SBOM
+
+on:
+  workflow_call:
+    inputs:
+      registry:
+        description: Registry host, docker.io or ghcr.io
+        type: string
+        required: true
+      image:
+        description: Image name without the registry, for example gocortexio/gocortexbrokenbank
+        type: string
+        required: true
+      tag:
+        description: Image tag, for example 1.8.0. Defaults to the pushed git tag without its leading v
+        type: string
+        required: false
+        default: ''
+      attest:
+        description: Attach the SBOM to the image as a GitHub attestation (ghcr.io only)
+        type: boolean
+        required: false
+        default: false
+      release:
+        description: Attach the SBOM to the GitHub Release for the tag, if that release exists
+        type: boolean
+        required: false
+        default: false
+    secrets:
+      DOCKERHUB_USERNAME:
+        required: false
+      DOCKERHUB_TOKEN:
+        required: false
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: Registry
+        type: choice
+        options:
+          - docker.io
+          - ghcr.io
+        default: docker.io
+      image:
+        description: Image name without the registry, for example gocortexio/gocortexbrokenbank-facility
+        type: string
+        required: true
+      tag:
+        description: Image tag, for example 1.8.0
+        type: string
+        required: true
+      attest:
+        description: Attach the SBOM to the image as a GitHub attestation (ghcr.io only)
+        type: boolean
+        default: false
+      release:
+        description: Attach the SBOM to the GitHub Release for the tag, if that release exists
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sbom:
+    name: SBOM for ${{ inputs.image }}
+    runs-on: ubuntu-latest
+    # Never fail a release because of this job. A manual run is the exception, so a failure is visible.
+    continue-on-error: ${{ github.event_name != 'workflow_dispatch' }}
+    permissions:
+      contents: write       # attach the SBOM to the release
+      packages: read        # pull from GHCR
+      id-token: write       # sign the attestation
+      attestations: write   # store the attestation
+    env:
+      REGISTRY: ${{ inputs.registry }}
+      IMAGE: ${{ inputs.image }}
+      SYFT_IMAGE: anchore/syft:v1.57.1
+
+    steps:
+      - name: Work out the image reference
+        id: ref
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+        run: |
+          tag="${INPUT_TAG:-}"
+          if [ -z "$tag" ] && [ "$REF_TYPE" = "tag" ]; then
+            tag="${REF_NAME#v}"
+          fi
+          if [ -z "$tag" ]; then
+            echo "::error::No tag to scan. Pass the tag input, or run this on a version tag."
+            exit 1
+          fi
+          name="${IMAGE##*/}"
+          {
+            echo "tag=${tag}"
+            echo "name=${name}"
+            echo "file=${name}-${tag}.cdx.json"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub
+        if: ${{ inputs.registry == 'docker.io' }}
+        uses: docker/login-action@v3
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Log in to GitHub Container Registry
+        if: ${{ inputs.registry == 'ghcr.io' }}
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve the pushed digest
+        id: digest
+        env:
+          TAG: ${{ steps.ref.outputs.tag }}
+        run: |
+          digest="$(docker buildx imagetools inspect "${REGISTRY}/${IMAGE}:${TAG}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Could not resolve ${REGISTRY}/${IMAGE}:${TAG} to a digest (got: '${digest}'). Was the image pushed?"
+            exit 1
+          fi
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Generate the SBOM with Syft
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+          FILE: ${{ steps.ref.outputs.file }}
+          TAG: ${{ steps.ref.outputs.tag }}
+          # Syft's image has no home of its own to find the login's config in, so a private GHCR
+          # package needs the credentials passed to it directly (a public one needs none)
+          SYFT_REGISTRY_AUTH_USERNAME: ${{ github.actor }}
+          SYFT_REGISTRY_AUTH_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p sbom-out
+          auth=()
+          if [ "${REGISTRY}" = "ghcr.io" ]; then
+            auth=(-e SYFT_REGISTRY_AUTH_AUTHORITY=ghcr.io -e SYFT_REGISTRY_AUTH_USERNAME -e SYFT_REGISTRY_AUTH_PASSWORD)
+          fi
+          docker run --rm "${auth[@]}" \
+            -v "${HOME}/.docker/config.json:/root/.docker/config.json:ro" \
+            -v "${PWD}/sbom-out:/out" \
+            "${SYFT_IMAGE}" \
+            "registry:${REGISTRY}/${IMAGE}@${DIGEST}" \
+            --platform linux/amd64 \
+            -o "cyclonedx-json=/out/${FILE}"
+          jq -e '.bomFormat == "CycloneDX" and (.components | length) > 0' "sbom-out/${FILE}" > /dev/null
+          components="$(jq '.components | length' "sbom-out/${FILE}")"
+          {
+            echo "### SBOM for \`${REGISTRY}/${IMAGE}:${TAG}\`"
+            echo
+            echo "- Digest: \`${DIGEST}\` (linux/amd64)"
+            echo "- Components: ${components}"
+            echo "- File: \`${FILE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the SBOM as a workflow artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom-${{ steps.ref.outputs.name }}-${{ steps.ref.outputs.tag }}-${{ inputs.registry }}
+          path: sbom-out/${{ steps.ref.outputs.file }}
+          if-no-files-found: error
+
+      - name: Attach the SBOM to the image
+        # not for a private repository owned by a user, where GitHub stores no attestations
+        if: ${{ inputs.attest && inputs.registry == 'ghcr.io' && (!github.event.repository.private || github.event.repository.owner.type == 'Organization') }}
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ inputs.registry }}/${{ inputs.image }}
+          subject-digest: ${{ steps.digest.outputs.digest }}
+          sbom-path: sbom-out/${{ steps.ref.outputs.file }}
+          push-to-registry: true
+
+      - name: Attach the SBOM to the GitHub Release
+        if: ${{ inputs.release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: v${{ steps.ref.outputs.tag }}
+          FILE: ${{ steps.ref.outputs.file }}
+        run: |
+          if gh release view "${RELEASE_TAG}" > /dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "sbom-out/${FILE}" --clobber
+            echo "Attached ${FILE} to release ${RELEASE_TAG}."
+          else
+            echo "::notice::There is no GitHub Release for ${RELEASE_TAG} yet. Create it, then run this job again (Re-run job on the publish run, or Run workflow on Image SBOM) to attach the SBOM."
+          fi

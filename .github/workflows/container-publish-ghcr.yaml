@@ -1,10 +1,19 @@
 # SPDX-FileCopyrightText: GoCortexIO
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# Build and Push Container Image to GitHub Container Registry
-# Triggers on version tag pushes (e.g., v1.3.6)
-# Image tags align with release versions (e.g., v1.3.6 -> 1.3.6, 1.3, latest)
+# Build and Push Container Images to GitHub Container Registry
+# Triggers on version tag pushes (e.g., v1.8.0)
+# Image tags align with release versions (e.g., v1.8.0 -> 1.8.0, 1.8, 1, latest)
+# Two images are published:
+#   ghcr.io/<repository>           the banking container (Dockerfile)
+#   ghcr.io/<repository>-facility  the facility controller (facility-controller/Dockerfile)
 # Multi-architecture: linux/amd64 and linux/arm64 (Apple Silicon)
+# Runs only in a public repository: a private copy is tested from local builds, so its tags build
+# and push no images (the tag and its GitHub pre-release are the release there)
+#
+# After both images are pushed, a separate job generates a CycloneDX SBOM for each with Syft, keeps it
+# as a workflow artifact and attaches it to the image as an attestation. It never fails this run. See
+# image-sbom.yml.
 
 name: Build and Push to GHCR
 
@@ -15,16 +24,31 @@ on:
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   build-and-push:
+    name: Build and push ${{ matrix.name }}
+    if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
       attestations: write
       id-token: write
+    strategy:
+      # One image failing must not stop the other from being published.
+      fail-fast: false
+      matrix:
+        include:
+          - name: banking
+            image: ${{ github.repository }}
+            dockerfile: Dockerfile
+            # The default cache scope, so the banking image keeps its existing cache.
+            cache_scope: buildkit
+          - name: facility
+            image: ${{ github.repository }}-facility
+            dockerfile: facility-controller/Dockerfile
+            cache_scope: facility
 
     steps:
       - name: Checkout repository
@@ -47,7 +71,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ env.REGISTRY }}/${{ matrix.image }}
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -59,16 +83,48 @@ jobs:
         uses: docker/build-push-action@v5
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=${{ matrix.cache_scope }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache_scope }}
 
+      # GitHub stores attestations for public repositories (and for organisation plans that include
+      # them), not for a private repository owned by a user, so a private fork publishes without one.
       - name: Generate artifact attestation
+        if: ${{ !github.event.repository.private || github.event.repository.owner.type == 'Organization' }}
         uses: actions/attest-build-provenance@v1
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-name: ${{ env.REGISTRY }}/${{ matrix.image }}
           subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
+
+  sbom:
+    name: SBOM ${{ matrix.name }}
+    needs: build-and-push
+    # Run for whichever image was pushed, even if the other one failed.
+    if: ${{ !cancelled() && !github.event.repository.private }}
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: banking
+            image: ${{ github.repository }}
+          - name: facility
+            image: ${{ github.repository }}-facility
+    uses: ./.github/workflows/image-sbom.yml
+    with:
+      registry: ghcr.io
+      image: ${{ matrix.image }}
+      # GHCR holds attestations, so attach the SBOM to the image. The release is handled by the
+      # Docker Hub workflow.
+      attest: true
+      release: false
+    secrets: inherit
